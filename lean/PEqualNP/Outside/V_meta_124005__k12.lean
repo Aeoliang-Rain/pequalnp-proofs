@@ -1,14 +1,12 @@
 import Mathlib.Tactic.IntervalCases
 import PEqualNP.Defs
 
-/- The 12-gate construction is from foudress, PR 139738. The lower bound uses independently checked projections for L-meta-124005. -/
-
-/- The live-trace argument adapts foudress’s Apache-2.0 proof for L-meta-124003.
-The ordinary four-by-five restriction agrees with the restriction certified in
-L-meta-124002 by Aeoliang-Rain. The two removed row indicators are those of the
-second and third rows of the present table. -/
-
 namespace PEqualNP.Outside.V_meta_124005__k12_aux
+-- The 12-gate construction is from foudress, PR 139738. The lower bound uses independently checked projections for L-meta-124005.
+-- The live-trace argument adapts foudress’s Apache-2.0 proof for L-meta-124003.
+-- The ordinary four-by-five restriction agrees with the restriction certified in
+-- L-meta-124002 by Aeoliang-Rain. The two removed row indicators are those of the
+-- second and third rows of the present table.
 
 
 open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
@@ -1131,6 +1129,28 @@ lemma valid_mkPairs (M target : ℕ) (cells : List ℕ) :
   simp only [mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hpq
   rcases hpq with ⟨p, ⟨_, hMp, htp⟩, q, ⟨_, hMq, htq⟩, rfl⟩
   exact ⟨hMp, htp, hMq, htq⟩
+
+def focusPairs (M : Nat) (pairs : List (Nat × Nat)) : List (Nat × Nat) :=
+  let adjacent := pairs.filter fun pq =>
+    pq.1 / 5 == pq.2 / 5 || pq.1 % 5 == pq.2 % 5
+  if M = 0x1fffc1f ∧ adjacent ≠ [] then adjacent else pairs
+
+theorem mem_focusPairs {M : Nat} {pairs : List (Nat × Nat)} {pq : Nat × Nat}
+    (h : pq ∈ focusPairs M pairs) : pq ∈ pairs := by
+  unfold focusPairs at h
+  dsimp only at h
+  split at h
+  · exact (List.mem_filter.mp h).1
+  · exact h
+
+theorem focusPairs_pos (M : Nat) (pairs : List (Nat × Nat)) (h : 0 < pairs.length) :
+    0 < (focusPairs M pairs).length := by
+  unfold focusPairs
+  dsimp only
+  split
+  · rename_i chosen
+    exact List.length_pos_iff.mpr chosen.2
+  · exact h
 
 end Encoding
 
@@ -3637,12 +3657,12 @@ def dedupNat : List ℕ → List ℕ → List ℕ
   | x :: xs, acc => if acc.contains x then dedupNat xs acc else dedupNat xs (x :: acc)
 
 def mkInpw (M target : ℕ) (lanes : List (ℕ × ℕ)) : List W :=
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := focusPairs M (mkPairs M target (List.range NM))
   let raw := (INP_ALL.map (fun x => Nat.land x M)).filter (fun y => !Nat.beq y 0 && !Nat.beq y M)
   (dedupNat raw []).map (mkW pairs lanes)
 
 def checkNode (M target ngoal m60 guard binit K : ℕ) (lanes : List (ℕ × ℕ)) (inpw : List W) : Bool :=
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := focusPairs M (mkPairs M target (List.range NM))
   Nat.beq (Nat.land M CELL_FULL) M &&
   Nat.beq target (Nat.land TARGET_FULL M) && !Nat.beq target 0 && !Nat.beq target M &&
   Nat.beq ngoal (Nat.xor M target) &&
@@ -3679,9 +3699,10 @@ theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hM_sub, ht_eq⟩, ht0_b⟩, ht1_b⟩, hngoal⟩, hm60⟩, hguard⟩, hbinit⟩, hK11⟩, hL_chk⟩, hnd_inpw⟩, hwf_inpw⟩, hcov_inpw⟩, hsub_inpw⟩ := hchk
   have ht0 : target ≠ 0 := fun he => by simp [he] at ht0_b
   have ht1 : target ≠ M := fun he => by simp [he] at ht1_b
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := focusPairs M (mkPairs M target (List.range NM))
   have hpairs : ∀ pq ∈ pairs, M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
-      M.testBit pq.2 = true ∧ target.testBit pq.2 = false := valid_mkPairs M target (List.range NM)
+      M.testBit pq.2 = true ∧ target.testBit pq.2 = false :=
+    fun pq hp => valid_mkPairs M target (List.range NM) pq (mem_focusPairs hp)
   have hL_props : ∀ p ∈ lanes, p.1 &&& M = p.1 ∧ target &&& p.1 ≠ 0 ∧ target &&& p.1 ≠ p.1 ∧
       1 ≤ p.2 ∧ ¬ build (bopM p.1) (uopM p.1) (target &&& p.1) (p.2 - 1) (avM p.1) := by
     intro p hp
@@ -3791,11 +3812,11 @@ theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ
             rw [ht_eq, Nat.testBit_land, hMb, Bool.and_false]
         obtain ⟨p, hp1, hp2, hp3⟩ := hpos
         obtain ⟨q, hq1, hq2, hq3⟩ := hneg
-        have hmem : (p, q) ∈ pairs := by
-          simp only [pairs, mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range,
+        have hmem : (p, q) ∈ mkPairs M target (List.range NM) := by
+          simp only [mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range,
             Bool.and_eq_true, Bool.not_eq_true']
           exact ⟨p, ⟨hp1, hp2, hp3⟩, q, ⟨hq1, hq2, hq3⟩, rfl⟩
-        exact List.length_pos_of_mem hmem
+        exact focusPairs_pos M _ (List.length_pos_of_mem hmem)
       have hpow : 1 < 2 ^ pairs.length := Nat.one_lt_pow (Nat.ne_of_gt hp_pos) (by decide)
       omega
     · rfl
@@ -4177,7 +4198,7 @@ def avM (M : ℕ) : Finset ℕ := (bank.map (· &&& M)).toFinset.filter (fun w =
 def SubRefute (M k : ℕ) : Prop := ¬ build (bopM M) (uopM M) (TARGET_FULL &&& M) k (avM bank M)
 
 def checkNode (M target ngoal m60 guard binit K : ℕ) (lanes : List (ℕ × ℕ)) (inpw : List W) : Bool :=
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := focusPairs M (mkPairs M target (List.range NM))
   Nat.beq (Nat.land M CELL_FULL) M &&
   Nat.beq target (Nat.land TARGET_FULL M) && !Nat.beq target 0 && !Nat.beq target M &&
   Nat.beq ngoal (Nat.xor M target) &&
@@ -4209,9 +4230,10 @@ theorem prove_with (bans : List (List Nat)) {M target ngoal m60 guard binit K : 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hM_sub, ht_eq⟩, ht0_b⟩, ht1_b⟩, hngoal⟩, hm60⟩, hguard⟩, hbinit⟩, hK11⟩, hL_chk⟩, hnd_inpw⟩, hwf_inpw⟩, hcov_inpw⟩, hsub_inpw⟩ := hchk
   have ht0 : target ≠ 0 := fun he => by simp [he] at ht0_b
   have ht1 : target ≠ M := fun he => by simp [he] at ht1_b
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := focusPairs M (mkPairs M target (List.range NM))
   have hpairs : ∀ pq ∈ pairs, M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
-      M.testBit pq.2 = true ∧ target.testBit pq.2 = false := valid_mkPairs M target (List.range NM)
+      M.testBit pq.2 = true ∧ target.testBit pq.2 = false :=
+    fun pq hp => valid_mkPairs M target (List.range NM) pq (mem_focusPairs hp)
   have hL_props : ∀ p ∈ lanes, p.1 &&& M = p.1 ∧ target &&& p.1 ≠ 0 ∧ target &&& p.1 ≠ p.1 ∧
       1 ≤ p.2 ∧ ¬ build (bopM p.1) (uopM p.1) (target &&& p.1) (p.2 - 1) (avM bank p.1) := by
     intro p hp
@@ -4321,11 +4343,11 @@ theorem prove_with (bans : List (List Nat)) {M target ngoal m60 guard binit K : 
             rw [ht_eq, Nat.testBit_land, hMb, Bool.and_false]
         obtain ⟨p, hp1, hp2, hp3⟩ := hpos
         obtain ⟨q, hq1, hq2, hq3⟩ := hneg
-        have hmem : (p, q) ∈ pairs := by
-          simp only [pairs, mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range,
+        have hmem : (p, q) ∈ mkPairs M target (List.range NM) := by
+          simp only [mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range,
             Bool.and_eq_true, Bool.not_eq_true']
           exact ⟨p, ⟨hp1, hp2, hp3⟩, q, ⟨hq1, hq2, hq3⟩, rfl⟩
-        exact List.length_pos_of_mem hmem
+        exact focusPairs_pos M _ (List.length_pos_of_mem hmem)
       have hpow : 1 < 2 ^ pairs.length := Nat.one_lt_pow (Nat.ne_of_gt hp_pos) (by decide)
       omega
     · rfl
@@ -4436,22 +4458,6 @@ def s1017 : List Nat := [31,1015808,32505856,1082401,2164802,4329604,8659208,173
 def s1020 : List Nat := [31744,1015808,32505856,1082401,2164802,4329604,8659208,17318416]
 def s1023 : List Nat := [31,992,31744,1015808,32505856,1082401,2164802,4329604,8659208,17318416]
 abbrev R := Restricted.SubRefute
-
-def u0 : Job := ⟨0xf781e, 0xa480e, 0x7ffffffff, 0x0, 0x0, 8, [], [inputWord 0x7800 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0xf0000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x10802 0xf801f 0x210842108 0x0 0x0, inputWord 0x21004 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x42008 0x7c00 0x5294a5294 0x0 0x0, inputWord 0x84010 0x7c1f00000 0x42108421 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z0 : R s1020 0xf781e 8 := Restricted.jobWith s1020 u0 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u1 : Job := ⟨0xffc1f, 0xacc0f, 0x3ffffffffffff, 0x20, 0x20, 9, [(0xf781e, 9)], [inputWord 0x7c00 0x7fff00000 0xc6318c6318c6 0x0 0x0, inputWord 0xf8000 0x3fff800000000 0x318c6318c6318 0x0 0x0, inputWord 0x8401 0xf801f0001f 0x0 0x1 0x0, inputWord 0x10802 0x3e0003e0 0x1084210842108 0x0 0x0, inputWord 0x21004 0x1f0000007c00 0x421084210842 0x0 0x0, inputWord 0x42008 0xf8000 0x294a5294a5294 0x0 0x0, inputWord 0x84010 0x3e007c0000000 0x210842108421 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z1 : R s1020 0xffc1f 9 := Restricted.jobWith s1020 u1 [] (by decide +kernel) (bc z0 bn) bn (by decide +kernel)
-
-theorem z2 : R s1020 0x1f07c1f 9 := moveW z1 0x83f13bcad1ac28f5a820 8 (by decide +kernel)
-
-theorem z3 : R s1020 0x1ff801f 9 := moveW z1 0x8be1174db2545905bf0ebb6ccaae8a10020 14 (by decide +kernel)
 
 def u4 : Job := ⟨0xbdc17, 0xacc07, 0x7ffffff, 0x0, 0x0, 6, [], [inputWord 0x5c00 0x3fe00 0x2492492 0x0 0x0, inputWord 0xb8000 0x7fc0000 0x4924924 0x0 0x0, inputWord 0x8401 0x1c0e07 0x0 0x0 0x0, inputWord 0x10802 0x7038 0x4924924 0x0 0x0, inputWord 0x21004 0xe001c0 0x2492492 0x0 0x0, inputWord 0x84010 0x7038000 0x1249249 0x0 0x0]⟩
 
@@ -4659,81 +4665,99 @@ theorem z73 : R s1020 0x16b0000 1 := moveW z61 0x539eac3eceaae2a 6 (by decide +k
 
 def u74 : Job := ⟨0x17bdc17, 0x16acc07, 0xffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0x9e79e79e79e79e79e79e79e79e79e79e69a69659659659659659659659649249249249249249238e38e38e38e38e38e38a28a28a2, 9, [(0xbdc17, 7), (0x139cc13, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17b8017, 7), (0x118c411, 6), (0x1294812, 6), (0x14a5014, 6), (0x9cc13, 6), (0xad415, 6), (0xb5816, 6), (0x739c00, 6), (0x1304c13, 6), (0x1398013, 6), (0x1505415, 6), (0x15a8015, 6), (0x1605816, 6), (0x16b0016, 6), (0x5415, 5), (0x5816, 5), (0x94812, 5), (0x98013, 5), (0xa5014, 5), (0xb0016, 5), (0x1104411, 5), (0x1188011, 5), (0x1290012, 5), (0x1300013, 5), (0x1405014, 5), (0x1500015, 5), (0x5014, 4), (0x90012, 4), (0x1100011, 4), (0x31806, 4), (0x39c00, 4), (0xb5800, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1398000, 4), (0x1505400, 4), (0x31800, 3), (0x318000, 3), (0x501400, 3), (0x1405, 2), (0x1806, 2), (0x18003, 2), (0x30006, 2), (0x300003, 2), (0x500005, 2), (0x4c13, 2), (0x8c411, 2), (0x9cc00, 2), (0xa8015, 2), (0xad400, 2), (0x118c400, 2), (0x1204812, 2), (0x1294800, 2), (0x1304c00, 2), (0x14a0014, 2), (0x14a5000, 2), (0x15a8000, 2), (0x1600016, 2), (0x1605800, 2), (0x16b0000, 2)], [inputWord 0x5c00 0xfff000 0x222222222222 0x40041001000000001000001041040000040001040000000040000041001001041001001000001001001000000000000040000000 0x0, inputWord 0xb8000 0xfff000000 0x444444444444 0x1040000040040000000041040001041000040001000040000000040041041000040000001040040040040000000000001000000 0x0, inputWord 0x1700000 0xfff000000000 0x888888888888 0x41041040001041040001000000000000001041001040000000001041041040000000000041040000000000001 0x0, inputWord 0x108401 0xf00f00f 0x888888888888 0x41040041001040000000000001001000001000000040000001001001040040040001040041001040000000040001040000040000 0x0, inputWord 0x210802 0xf0000f00f0 0x444444444444 0x1041000001041001001000000041000040000001040000000040041040001040040000040001040000001001001000001000 0x0, inputWord 0x421004 0xf00f0000f00 0x222222222222 0x41041000041040040040000040001000000001040000041000001041040001040000000001040000040041000000040 0x0, inputWord 0x1084010 0xf00f00f00000 0x111111111111 0x1041041041041000041041041040041000000000000000000000000000000001000000000000000000 0x0]⟩
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z74 : R s1020 0x17bdc17 9 := Restricted.jobWith s1020 u74 [] (by decide +kernel) (bc z4 (bc z5 (bc z6 (bc z7 (bc z8 (bc z9 (bc z10 (bc z11 (bc z12 (bc z13 (bc z14 (bc z15 (bc z16 (bc z17 (bc z18 (bc z19 (bc z20 (bc z21 (bc z22 (bc z23 (bc z24 (bc z25 (bc z26 (bc z27 (bc z28 (bc z29 (bc z30 (bc z31 (bc z32 (bc z33 (bc z34 (bc z35 (bc z36 (bc z37 (bc z38 (bc z39 (bc z40 (bc z41 (bc z42 (bc z43 (bc z44 (bc z45 (bc z46 (bc z47 (bc z48 (bc z49 (bc z50 (bc z51 (bc z52 (bc z53 (bc z54 (bc z55 (bc z56 (bc z57 (bc z58 (bc z59 (bc z60 (bc z61 (bc z62 (bc z63 (bc z64 (bc z65 (bc z66 (bc z67 (bc z68 (bc z69 (bc z70 (bc z71 (bc z72 (bc z73 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (by decide +kernel)
+abbrev smallPass (j : Job) (k : Nat) (s : St) : Bool :=
+  !noptF j.mask j.target (j.mask ^^^ j.target) j.pairMask j.guard k s.ls s.pz s.ws
 
-theorem z75 : R s1020 0x1bd801b 8 := moveW z0 0x94e3274db2c4590bbaada31eb10020 12 (by decide +kernel)
+theorem smallDescend (j : Job) (k : Nat) (xs : List St) (budget : j.budget = k + 3)
+    (early : xs.all (fun s => !isGoalW j.target s.ws) = true)
+    (done : (xs.flatMap (kidsL j.mask j.pairMask j.guard (k+2))).all (smallPass j (k+2)) = true) :
+    xs.all j.closed = true := by
+  change xs.all (smallPass j j.budget) = true
+  rw [budget]
+  exact expand_refute j.mask j.target (j.mask ^^^ j.target) j.pairMask j.guard k xs early done
 
-def u76 : Job := ⟨0x1bdec1b, 0x128cc0b, 0xfffffffffffffff, 0x20, 0x20, 9, [(0x1bd801b, 9)], [inputWord 0x6c00 0xffffc0000 0x82082082082082 0x1 0x0, inputWord 0xd8000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0x1b00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f000fc003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f00003f000fc0 0x104104104104104 0x0 0x0, inputWord 0x842008 0x3f000 0xaaaaaaaaaaaaaaa 0x0 0x0, inputWord 0x1084010 0xfc0fc0fc0000000 0x41041041041041 0x0 0x0]⟩
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z76 : R s1020 0x1bdec1b 9 := Restricted.jobWith s1020 u76 [] (by decide +kernel) (bc z75 bn) bn (by decide +kernel)
-
-theorem z77 : R s1020 0x1def41d 9 := moveW z76 0xb562b9ba4d82d8b7a841 8 (by decide +kernel)
-
-theorem z78 : R s1020 0x1ef781e 9 := moveW z76 0x52ecac3aedaae8a8ae6e9360a7ad8a00440 14 (by decide +kernel)
-
-theorem z79 : R s1020 0x1d0741d 8 := moveW z0 0xc4ef2b46905a820 6 (by decide +kernel)
-
-def u80 : Job := ⟨0xf7bc0f, 0x628c0f, 0xfffffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x3c00 0xfff000000 0xc30c30c30c30c3 0x0 0x0, inputWord 0x78000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f03f00003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f000fc0000fc0 0x104104104104104 0x0 0x0, inputWord 0x421004 0xfc0fc000003f000 0x41041041041041 0x0 0x0, inputWord 0x842008 0xfc0000 0xaaaaaaaaaaaaaaa 0x0 0x0]⟩
+abbrev minoru74Children0 := ((u74.roots.drop 0).take 1).flatMap (kidsL u74.mask u74.pairMask u74.guard 8)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z80 : R s1020 0xf7bc0f 8 := Restricted.jobWith s1020 u80 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u81 : Job := ⟨0xdec1b, 0x8cc0b, 0xffffffff, 0x0, 0x0, 7, [], [inputWord 0x6c00 0xfff000 0x22222222 0x0 0x0, inputWord 0xd8000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x8401 0xf00f00f 0x0 0x0 0x0, inputWord 0x10802 0xf00f0 0x44444444 0x0 0x0, inputWord 0x42008 0xf00 0xaaaaaaaa 0x0 0x0, inputWord 0x84010 0xf0f00000 0x11111111 0x0 0x0]⟩
+theorem minoru74Root0Leaf0 : ((minoru74Children0.drop 0).take 14).all (smallPass u74 8) = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z81 : R s1020 0xdec1b 7 := Restricted.jobWith s1020 u81 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z82 : R s1020 0xef41d 7 := moveW z81 0x22b9ba4d82d8b7a841 7 (by decide +kernel)
-
-def u83 : Job := ⟨0x19ce419, 0x108c409, 0x7ffffffff, 0x0, 0x0, 7, [], [inputWord 0x6400 0xffc00 0x84210842 0x0 0x0, inputWord 0xc8000 0x3ff00000 0x108421084 0x0 0x0, inputWord 0x1900000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x108401 0x1f07c1f 0x210842108 0x0 0x0, inputWord 0x842008 0x3e0 0x5ad6b5ad6 0x0 0x0, inputWord 0x1084010 0x7fe0f8000 0x42108421 0x0 0x0]⟩
+theorem minoru74Root0Leaf1 : (minoru74Children0.drop 14).all (smallPass u74 8) = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z83 : R s1020 0x19ce419 7 := Restricted.jobWith s1020 u83 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem minoru74Root0 : ((u74.roots.drop 0).take 1).all u74.closed = true := smallDescend u74 6 _ rfl (by decide +kernel) (all_next minoru74Children0 (smallPass u74 8) 0 14 minoru74Root0Leaf0 minoru74Root0Leaf1)
 
-theorem z84 : R s1020 0x1ad681a 7 := moveW z83 0x2afc4ef2a3e0f5a820 7 (by decide +kernel)
-
-theorem z85 : R s1020 0x1b06c1b 7 := moveW z81 0x20fc4ef2ac28f5a820 7 (by decide +kernel)
-
-theorem z86 : R s1020 0x1ce701c 7 := moveW z83 0xb3dd36c94f8bf0ebb68a62840 10 (by decide +kernel)
-
-theorem z87 : R s1020 0x1de801d 7 := moveW z81 0x2537ca0f74db2c416fbbacda2e2a10020 13 (by decide +kernel)
-
-theorem z88 : R s1020 0x1e0781e 7 := moveW z81 0x52f0ebb6caaae6e9360a7ad8a00440 12 (by decide +kernel)
-
-theorem z89 : R s1020 0x1ef001e 7 := moveW z81 0x1ae535eac3eeeb36ab8a840 9 (by decide +kernel)
-
-def u90 : Job := ⟨0xd681a, 0x8480a, 0xfffff, 0x0, 0x0, 6, [], [inputWord 0x6800 0xff00 0x22222 0x0 0x0, inputWord 0xd0000 0xf0000 0xccccc 0x0 0x0, inputWord 0x10802 0xf0f 0x44444 0x0 0x0, inputWord 0x42008 0xf0 0xaaaaa 0x0 0x0, inputWord 0x84010 0xff000 0x11111 0x0 0x0]⟩
+abbrev minoru74Children1 := ((u74.roots.drop 1).take 1).flatMap (kidsL u74.mask u74.pairMask u74.guard 8)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z90 : R s1020 0xd681a 6 := Restricted.jobWith s1020 u90 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z91 : R s1020 0xe701c 6 := moveW z90 0x8ae6e9360b62c41 6 (by decide +kernel)
-
-theorem z92 : R s1020 0x1906419 6 := moveW z90 0x313bca905a820 5 (by decide +kernel)
-
-theorem z93 : R s1020 0x19c8019 6 := moveW z90 0x253849d36cb10bba8d7ac20 9 (by decide +kernel)
-
-theorem z94 : R s1020 0x1ad001a 6 := moveW z90 0x30ebb6ab 3 (by decide +kernel)
-
-theorem z95 : R s1020 0x1c0701c 6 := moveW z90 0xc3aedb2e6e9360b62c41 8 (by decide +kernel)
-
-def u96 : Job := ⟨0xb5ac0b, 0x208c0b, 0x7ffffffff, 0x0, 0x0, 6, [], [inputWord 0x2c00 0x1ff8000 0x42108421 0x0 0x0, inputWord 0x58000 0x3e000000 0x18c6318c6 0x0 0x0, inputWord 0xb00000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x108401 0x3e0f801f 0x210842108 0x0 0x0, inputWord 0x210802 0x7c1f003e0 0x84210842 0x0 0x0, inputWord 0x842008 0x7c00 0x56b5ad6b5 0x0 0x0]⟩
+theorem minoru74Root1Leaf0 : ((minoru74Children1.drop 0).take 17).all (smallPass u74 8) = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z96 : R s1020 0xb5ac0b 6 := Restricted.jobWith s1020 u96 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem minoru74Root1Leaf1 : (minoru74Children1.drop 17).all (smallPass u74 8) = true := by decide +kernel
 
-theorem z97 : R s1020 0xd6b40d 6 := moveW z96 0x2d58ae4d82d8b7a841 7 (by decide +kernel)
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root1 : ((u74.roots.drop 1).take 1).all u74.closed = true := smallDescend u74 6 _ rfl (by decide +kernel) (all_next minoru74Children1 (smallPass u74 8) 0 17 minoru74Root1Leaf0 minoru74Root1Leaf1)
 
-theorem z98 : R s1020 0xe7380e 6 := moveW z96 0x52ecabb6aba2a2b9360a7ad8a00440 12 (by decide +kernel)
+abbrev minoru74Children2 := ((u74.roots.drop 2).take 1).flatMap (kidsL u74.mask u74.pairMask u74.guard 8)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root2Leaf0 : ((minoru74Children2.drop 0).take 20).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root2Leaf1 : (minoru74Children2.drop 20).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root2 : ((u74.roots.drop 2).take 1).all u74.closed = true := smallDescend u74 6 _ rfl (by decide +kernel) (all_next minoru74Children2 (smallPass u74 8) 0 20 minoru74Root2Leaf0 minoru74Root2Leaf1)
+
+abbrev minoru74Children3 := ((u74.roots.drop 3).take 1).flatMap (kidsL u74.mask u74.pairMask u74.guard 8)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root3Leaf0 : ((minoru74Children3.drop 0).take 21).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root3Leaf1 : (minoru74Children3.drop 21).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root3 : ((u74.roots.drop 3).take 1).all u74.closed = true := smallDescend u74 6 _ rfl (by decide +kernel) (all_next minoru74Children3 (smallPass u74 8) 0 21 minoru74Root3Leaf0 minoru74Root3Leaf1)
+
+abbrev minoru74Children4 := (u74.roots.drop 4).flatMap (kidsL u74.mask u74.pairMask u74.guard 8)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root4Leaf0 : ((minoru74Children4.drop 0).take 14).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root4Leaf1 : ((minoru74Children4.drop 14).take 31).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root4Leaf2 : (minoru74Children4.drop 45).all (smallPass u74 8) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoru74Root4 : (u74.roots.drop 4).all u74.closed = true := smallDescend u74 6 _ rfl (by decide +kernel) (all_next minoru74Children4 (smallPass u74 8) 0 14 minoru74Root4Leaf0 (all_next minoru74Children4 (smallPass u74 8) 14 31 minoru74Root4Leaf1 minoru74Root4Leaf2))
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem closedu74Roots : u74.roots.all u74.closed = true := (all_next u74.roots u74.closed 0 1 minoru74Root0 (all_next u74.roots u74.closed 1 1 minoru74Root1 (all_next u74.roots u74.closed 2 1 minoru74Root2 (all_next u74.roots u74.closed 3 1 minoru74Root3 minoru74Root4))))
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem z74 : R s1020 0x17bdc17 9 := Restricted.jobWith s1020 u74 [] (by decide +kernel) (bc z4 (bc z5 (bc z6 (bc z7 (bc z8 (bc z9 (bc z10 (bc z11 (bc z12 (bc z13 (bc z14 (bc z15 (bc z16 (bc z17 (bc z18 (bc z19 (bc z20 (bc z21 (bc z22 (bc z23 (bc z24 (bc z25 (bc z26 (bc z27 (bc z28 (bc z29 (bc z30 (bc z31 (bc z32 (bc z33 (bc z34 (bc z35 (bc z36 (bc z37 (bc z38 (bc z39 (bc z40 (bc z41 (bc z42 (bc z43 (bc z44 (bc z45 (bc z46 (bc z47 (bc z48 (bc z49 (bc z50 (bc z51 (bc z52 (bc z53 (bc z54 (bc z55 (bc z56 (bc z57 (bc z58 (bc z59 (bc z60 (bc z61 (bc z62 (bc z63 (bc z64 (bc z65 (bc z66 (bc z67 (bc z68 (bc z69 (bc z70 (bc z71 (bc z72 (bc z73 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn closedu74Roots
 
 def u99 : Job := ⟨0xf7bc00, 0x628c00, 0xfffffffff, 0x0, 0x0, 6, [], [inputWord 0x3c00 0xfff 0xc30c30c3 0x0 0x0, inputWord 0x78000 0xfff000 0x30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000 0xc30c30c30 0x0 0x0, inputWord 0x108400 0x3f03f 0x410410410 0x0 0x0, inputWord 0x210800 0x3f000fc0 0x104104104 0x0 0x0, inputWord 0x421000 0xfc0fc0000 0x41041041 0x0 0x0, inputWord 0x842000 0x0 0xaaaaaaaaa 0x0 0x0]⟩
 
@@ -4741,83 +4765,11 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z99 : R s1020 0xf7bc00 6 := Restricted.jobWith s1020 u99 [] (by decide +kernel) bn bn (by decide +kernel)
 
-def u100 : Job := ⟨0x18c6018, 0x1084008, 0xffff, 0x0, 0x0, 5, [], [inputWord 0x6000 0xf0 0x2222 0x0 0x0, inputWord 0xc0000 0xf00 0x4444 0x0 0x0, inputWord 0x1800000 0xf000 0x8888 0x0 0x0, inputWord 0x842008 0xf 0xeeee 0x0 0x0, inputWord 0x1084010 0xfff0 0x1111 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z100 : R s1020 0x18c6018 5 := Restricted.jobWith s1020 u100 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u101 : Job := ⟨0xce419, 0x8c409, 0x3ffff, 0x0, 0x0, 5, [], [inputWord 0x6400 0xfc0 0x12492 0x0 0x0, inputWord 0xc8000 0x3f000 0x24924 0x0 0x0, inputWord 0x8401 0x71c7 0x0 0x0 0x0, inputWord 0x42008 0x38 0x36db6 0x0 0x0, inputWord 0x84010 0x38e00 0x9249 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z101 : R s1020 0xce419 5 := Restricted.jobWith s1020 u101 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z102 : R s1020 0x1a0681a 5 := moveW z101 0x313bcaaf5a820 5 (by decide +kernel)
-
-theorem z103 : R s1020 0x1ce001c 5 := moveW z101 0x2537c9d36cb0fbbacd8a840 9 (by decide +kernel)
-
-def u104 : Job := ⟨0x7c1f, 0x4c0f, 0x1fffff, 0x0, 0x0, 5, [], [inputWord 0x7c00 0x1ff000 0x1b6db6 0x0 0x0, inputWord 0x401 0x7007 0x0 0x0 0x0, inputWord 0x802 0x38038 0x0 0x0 0x0, inputWord 0x1004 0x1c0 0x92492 0x0 0x0, inputWord 0x2008 0xe00 0x124924 0x0 0x0, inputWord 0x4010 0x1c0000 0x49249 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z104 : R s1020 0x7c1f 5 := Restricted.jobWith s1020 u104 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z105 : R s1020 0xf801f 5 := moveW z104 0x18b9ba4d8b20b7a841 7 (by decide +kernel)
-
-theorem z106 : R s1020 0x1f0001f 5 := moveW z104 0x14b62b0ebb6ccaae8a00440 9 (by decide +kernel)
-
-def u107 : Job := ⟨0x7bc0f, 0x28c0f, 0xffffffff, 0x0, 0x0, 5, [], [inputWord 0x3c00 0xff0000 0x33333333 0x0 0x0, inputWord 0x78000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x8401 0xf0f000f 0x0 0x0 0x0, inputWord 0x10802 0xf000f0 0x44444444 0x0 0x0, inputWord 0x21004 0xf0000f00 0x11111111 0x0 0x0, inputWord 0x42008 0xf000 0xaaaaaaaa 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z107 : R s1020 0x7bc0f 5 := Restricted.jobWith s1020 u107 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z108 : R s1020 0xf03c0f 5 := moveW z107 0x20fbcad1ac28f5a820 7 (by decide +kernel)
-
-theorem z109 : R s1020 0xf7800f 5 := moveW z107 0x8be116c9516416fbb6ccaae8a10020 12 (by decide +kernel)
-
-theorem z110 : R s1020 0x6419 4 := moveW z23 0x6b062 2 (by decide +kernel)
-
-theorem z111 : R s1020 0x681a 4 := moveW z23 0x6b16a18820 4 (by decide +kernel)
-
-def u112 : Job := ⟨0xc6018, 0x84008, 0x1ff, 0x0, 0x0, 4, [], [inputWord 0x6000 0x38 0x92 0x0 0x0, inputWord 0xc0000 0x1c0 0x124 0x0 0x0, inputWord 0x42008 0x7 0x1b6 0x0 0x0, inputWord 0x84010 0x1f8 0x49 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z112 : R s1020 0xc6018 4 := Restricted.jobWith s1020 u112 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z113 : R s1020 0xc8019 4 := moveW z23 0x9ba4c7a862 4 (by decide +kernel)
-
-theorem z114 : R s1020 0xe001c 4 := moveW z23 0x26e9322a00860 5 (by decide +kernel)
-
-theorem z115 : R s1020 0x1806018 4 := moveW z112 0xc4ef2 2 (by decide +kernel)
-
-theorem z116 : R s1020 0x18c0018 4 := moveW z112 0x74db2c3aed 4 (by decide +kernel)
-
-theorem z117 : R s1020 0x1a0001a 4 := moveW z23 0x30ebb2aa18820 5 (by decide +kernel)
-
-theorem z118 : R s1020 0x1c0001c 4 := moveW z23 0x30ebb2ca00860 5 (by decide +kernel)
-
-def u119 : Job := ⟨0x7380e, 0x2080e, 0xfffff, 0x0, 0x0, 4, [], [inputWord 0x3800 0xf000 0x33333 0x0 0x0, inputWord 0x70000 0xf0000 0xccccc 0x0 0x0, inputWord 0x10802 0xf00f 0x44444 0x0 0x0, inputWord 0x21004 0xf00f0 0x11111 0x0 0x0, inputWord 0x42008 0xf00 0xaaaaa 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z119 : R s1020 0x7380e 4 := Restricted.jobWith s1020 u119 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z120 : R s1020 0xb5800b 4 := moveW z119 0x2326caf1642ada31eb10020 9 (by decide +kernel)
-
 def u121 : Job := ⟨0xb5ac00, 0x208c00, 0xfffff, 0x0, 0x0, 4, [], [inputWord 0x2c00 0x3ff 0x8421 0x0 0x0, inputWord 0x58000 0x7c00 0x318c6 0x0 0x0, inputWord 0xb00000 0xf8000 0xc6318 0x0 0x0, inputWord 0x108400 0x7c1f 0x42108 0x0 0x0, inputWord 0x210800 0xf83e0 0x10842 0x0 0x0, inputWord 0x842000 0x0 0xad6b5 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z121 : R s1020 0xb5ac00 4 := Restricted.jobWith s1020 u121 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z122 : R s1020 0xd0340d 4 := moveW z119 0x2f2b46905a820 5 (by decide +kernel)
-
-theorem z123 : R s1020 0xd6b400 4 := moveW z121 0xb562b9360b62dea 6 (by decide +kernel)
-
-theorem z124 : R s1020 0xe73800 4 := moveW z121 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
 
 def u125 : Job := ⟨0xffc00, 0xacc00, 0xffffff, 0x0, 0x0, 4, [], [inputWord 0x7c00 0xfff 0x333333 0x0 0x0, inputWord 0xf8000 0xfff000 0xcccccc 0x0 0x0, inputWord 0x8400 0xf00f 0x0 0x0 0x0, inputWord 0x10800 0xf0 0x444444 0x0 0x0, inputWord 0x21000 0xf0000 0x111111 0x0 0x0, inputWord 0x42000 0x0 0xaaaaaa 0x0 0x0, inputWord 0x84000 0xf00f00 0x0 0x0 0x0]⟩
 
@@ -4825,75 +4777,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z125 : R s1020 0xffc00 4 := Restricted.jobWith s1020 u125 [] (by decide +kernel) bn bn (by decide +kernel)
 
-theorem z126 : R s1020 0x1f07c00 4 := moveW z125 0x20fc4ef2b46b0a3d6a 7 (by decide +kernel)
-
 theorem z127 : R s1020 0x1ff8000 4 := moveW z125 0x8be1174db2545905bf0ebb6ccaae8a 12 (by decide +kernel)
-
-theorem z128 : R s1020 0x6018 3 := moveW z35 0x6b062 2 (by decide +kernel)
-
-theorem z129 : R s1020 0xc0018 3 := moveW z35 0x26e93062 3 (by decide +kernel)
-
-theorem z130 : R s1020 0x1800018 3 := moveW z35 0x30ebb062 3 (by decide +kernel)
-
-def u131 : Job := ⟨0x94a409, 0x8409, 0xffff, 0x0, 0x0, 3, [], [inputWord 0x2400 0xf00 0x1111 0x0 0x0, inputWord 0x48000 0xf000 0x2222 0x0 0x0, inputWord 0x900000 0x0 0xcccc 0x0 0x0, inputWord 0x108401 0xff0f 0x4444 0x0 0x0, inputWord 0x842008 0xf0 0xbbbb 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z131 : R s1020 0x94a409 3 := Restricted.jobWith s1020 u131 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z132 : R s1020 0xa5280a 3 := moveW z131 0xabef2a3e0f5a820 6 (by decide +kernel)
-
-theorem z133 : R s1020 0xc6300c 3 := moveW z131 0xb3db253e2fbb68a62840 8 (by decide +kernel)
-
-def u134 : Job := ⟨0x5ac0b, 0x8c0b, 0x3ffff, 0x0, 0x0, 3, [], [inputWord 0x2c00 0x7e00 0x9249 0x0 0x0, inputWord 0x58000 0x38000 0x36db6 0x0 0x0, inputWord 0x8401 0x38e07 0x0 0x0 0x0, inputWord 0x10802 0x7038 0x12492 0x0 0x0, inputWord 0x42008 0x1c0 0x2db6d 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z134 : R s1020 0x5ac0b 3 := Restricted.jobWith s1020 u134 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z135 : R s1020 0x6b40d 3 := moveW z134 0x8ae4d82d8b7a841 6 (by decide +kernel)
-
-theorem z136 : R s1020 0xb02c0b 3 := moveW z134 0x83ef2ac28f5a820 6 (by decide +kernel)
-
-theorem z137 : R s1020 0xd6800d 3 := moveW z134 0x7ca0f6caf05becda2e2a10020 10 (by decide +kernel)
-
-theorem z138 : R s1020 0xe0380e 3 := moveW z134 0x52eedb2aab9360a7ad8a00440 10 (by decide +kernel)
-
-theorem z139 : R s1020 0xe7000e 3 := moveW z134 0x14d7aaefb36ab8a840 7 (by decide +kernel)
-
-def u140 : Job := ⟨0x4a409, 0x8409, 0xff, 0x0, 0x0, 2, [], [inputWord 0x2400 0x30 0x55 0x0 0x0, inputWord 0x48000 0xc0 0xaa 0x0 0x0, inputWord 0x8401 0xf3 0x0 0x0 0x0, inputWord 0x42008 0xc 0xff 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z140 : R s1020 0x4a409 2 := Restricted.jobWith s1020 u140 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u141 : Job := ⟨0x5280a, 0x80a, 0x1ff, 0x0, 0x0, 2, [], [inputWord 0x2800 0x1c0 0x49 0x0 0x0, inputWord 0x50000 0x0 0x1b6 0x0 0x0, inputWord 0x10802 0x1c7 0x92 0x0 0x0, inputWord 0x42008 0x38 0x16d 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z141 : R s1020 0x5280a 2 := Restricted.jobWith s1020 u141 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z142 : R s1020 0x6300c 2 := moveW z141 0x22b9360b62c41 5 (by decide +kernel)
-
-theorem z143 : R s1020 0x902409 2 := moveW z141 0xbca905a820 4 (by decide +kernel)
-
-theorem z144 : R s1020 0x948009 2 := moveW z141 0x849b2bc28d7ac20 6 (by decide +kernel)
-
-theorem z145 : R s1020 0xa0280a 2 := moveW z140 0xbcaaf5a820 4 (by decide +kernel)
-
-theorem z146 : R s1020 0xa5000a 2 := moveW z141 0xbb6ab 2 (by decide +kernel)
-
-theorem z147 : R s1020 0xc0300c 2 := moveW z141 0xbb6cb9360b62c41 6 (by decide +kernel)
-
-theorem z148 : R s1020 0xc6000c 2 := moveW z140 0x7c9b2bbecd8a840 6 (by decide +kernel)
-
-def u149 : Job := ⟨0x3c0f, 0xc0f, 0xfff, 0x0, 0x0, 2, [], [inputWord 0x3c00 0xf00 0xfff 0x0 0x0, inputWord 0x401 0x303 0x0 0x0 0x0, inputWord 0x802 0xc0c 0x0 0x0 0x0, inputWord 0x1004 0x30 0x555 0x0 0x0, inputWord 0x2008 0xc0 0xaaa 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z149 : R s1020 0x3c0f 2 := Restricted.jobWith s1020 u149 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z150 : R s1020 0x7800f 2 := moveW z149 0x62e4d8b20b7a841 6 (by decide +kernel)
 
 def u151 : Job := ⟨0xdec00, 0x8cc00, 0x7fff, 0x0, 0x0, 2, [], [inputWord 0x6c00 0x1ff 0x1249 0x0 0x0, inputWord 0xd8000 0x7e00 0x6db6 0x0 0x0, inputWord 0x8400 0xe07 0x0 0x0 0x0, inputWord 0x10800 0x38 0x2492 0x0 0x0, inputWord 0x42000 0x0 0x5b6d 0x0 0x0, inputWord 0x84000 0x71c0 0x0 0x0 0x0]⟩
 
@@ -4902,10 +4786,6 @@ set_option maxHeartbeats 0 in
 theorem z151 : R s1020 0xdec00 2 := Restricted.jobWith s1020 u151 [] (by decide +kernel) bn bn (by decide +kernel)
 
 theorem z152 : R s1020 0xef400 2 := moveW z151 0x8ae6e9360b62dea 6 (by decide +kernel)
-
-theorem z153 : R s1020 0xf0000f 2 := moveW z149 0x52d8abb6ccaae8a00440 8 (by decide +kernel)
-
-theorem z154 : R s1020 0x1b06c00 2 := moveW z151 0x83f13bcab0a3d6a 6 (by decide +kernel)
 
 theorem z155 : R s1020 0x1de8000 2 := moveW z151 0x2537ca0f74db2c416fbbacda2e2a 11 (by decide +kernel)
 
@@ -4919,21 +4799,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z158 : R s1020 0x19ce400 2 := Restricted.jobWith s1020 u158 [] (by decide +kernel) bn bn (by decide +kernel)
 
-theorem z159 : R s1020 0x1ad6800 2 := moveW z158 0xabf13bca8f83d6a 6 (by decide +kernel)
-
 theorem z160 : R s1020 0x1ce7000 2 := moveW z158 0x2cf74db253e2fc3aeda298a 9 (by decide +kernel)
-
-theorem z161 : R s1020 0x2409 1 := moveW z53 0x6b062 2 (by decide +kernel)
-
-theorem z162 : R s1020 0x280a 1 := moveW z53 0x6b16a18820 4 (by decide +kernel)
-
-theorem z163 : R s1020 0x48009 1 := moveW z53 0x24c7a862 3 (by decide +kernel)
-
-theorem z164 : R s1020 0x6000c 1 := moveW z53 0x9322a00860 4 (by decide +kernel)
-
-theorem z165 : R s1020 0xa0000a 1 := moveW z53 0xbb2aa18820 4 (by decide +kernel)
-
-theorem z166 : R s1020 0xc0000c 1 := moveW z53 0xbb2ca00860 4 (by decide +kernel)
 
 def u167 : Job := ⟨0x5ac00, 0x8c00, 0x1ff, 0x0, 0x0, 1, [], [inputWord 0x2c00 0x3f 0x49 0x0 0x0, inputWord 0x58000 0x1c0 0x1b6 0x0 0x0, inputWord 0x8400 0x1c7 0x0 0x0 0x0, inputWord 0x10800 0x38 0x92 0x0 0x0, inputWord 0x42000 0x0 0x16d 0x0 0x0]⟩
 
@@ -4942,40 +4808,6 @@ set_option maxHeartbeats 0 in
 theorem z167 : R s1020 0x5ac00 1 := Restricted.jobWith s1020 u167 [] (by decide +kernel) bn bn (by decide +kernel)
 
 theorem z168 : R s1020 0x6b400 1 := moveW z167 0x22b9360b62dea 5 (by decide +kernel)
-
-theorem z169 : R s1020 0xd6800 1 := moveW z167 0x9bdca 2 (by decide +kernel)
-
-def u170 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa69a69a69a69a69a69a69a69a69a69a28a28a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79e79e69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659659659659249249249249249249249248e38e38e38e38e28a28a1861861861, 11, [(0xffc1f, 10), (0x1f07c1f, 10), (0x1ff801f, 10), (0x17bdc17, 10), (0x1bdec1b, 10), (0x1def41d, 10), (0x1ef781e, 10), (0xf781e, 9), (0x1bd801b, 9), (0x1d0741d, 9), (0xf7bc0f, 9), (0xdec1b, 8), (0xef41d, 8), (0x19ce419, 8), (0x1ad681a, 8), (0x1b06c1b, 8), (0x1ce701c, 8), (0x1de801d, 8), (0x1e0781e, 8), (0x1ef001e, 8), (0xd681a, 7), (0xe701c, 7), (0x1906419, 7), (0x19c8019, 7), (0x1ad001a, 7), (0x1c0701c, 7), (0xbdc17, 7), (0xb5ac0b, 7), (0xd6b40d, 7), (0xe7380e, 7), (0xf7bc00, 7), (0x139cc13, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17b8017, 7), (0x118c411, 6), (0x1294812, 6), (0x14a5014, 6), (0x18c6018, 6), (0x9cc13, 6), (0xad415, 6), (0xb5816, 6), (0xce419, 6), (0x739c00, 6), (0x1304c13, 6), (0x1398013, 6), (0x1505415, 6), (0x15a8015, 6), (0x1605816, 6), (0x16b0016, 6), (0x1a0681a, 6), (0x1ce001c, 6), (0x7c1f, 6), (0xf801f, 6), (0x1f0001f, 6), (0x7bc0f, 6), (0xf03c0f, 6), (0xf7800f, 6), (0x5415, 5), (0x5816, 5), (0x6419, 5), (0x681a, 5), (0x94812, 5), (0x98013, 5), (0xa5014, 5), (0xb0016, 5), (0xc6018, 5), (0xc8019, 5), (0xe001c, 5), (0x1104411, 5), (0x1188011, 5), (0x1290012, 5), (0x1300013, 5), (0x1405014, 5), (0x1500015, 5), (0x1806018, 5), (0x18c0018, 5), (0x1a0001a, 5), (0x1c0001c, 5), (0x7380e, 5), (0xb5800b, 5), (0xb5ac00, 5), (0xd0340d, 5), (0xd6b400, 5), (0xe73800, 5), (0xffc00, 5), (0x1f07c00, 5), (0x1ff8000, 5), (0x5014, 4), (0x6018, 4), (0x90012, 4), (0xc0018, 4), (0x1100011, 4), (0x1800018, 4), (0x31806, 4), (0x39c00, 4), (0xb5800, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1398000, 4), (0x1505400, 4), (0x94a409, 4), (0xa5280a, 4), (0xc6300c, 4), (0x5ac0b, 4), (0x6b40d, 4), (0xb02c0b, 4), (0xd6800d, 4), (0xe0380e, 4), (0xe7000e, 4), (0x31800, 3), (0x318000, 3), (0x501400, 3), (0x4a409, 3), (0x5280a, 3), (0x6300c, 3), (0x902409, 3), (0x948009, 3), (0xa0280a, 3), (0xa5000a, 3), (0xc0300c, 3), (0xc6000c, 3), (0x3c0f, 3), (0x7800f, 3), (0xdec00, 3), (0xef400, 3), (0xf0000f, 3), (0x1b06c00, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x19ce400, 3), (0x1ad6800, 3), (0x1ce7000, 3), (0x1405, 2), (0x1806, 2), (0x2409, 2), (0x280a, 2), (0x18003, 2), (0x30006, 2), (0x48009, 2), (0x6000c, 2), (0x300003, 2), (0x500005, 2), (0xa0000a, 2), (0xc0000c, 2), (0x4c13, 2), (0x5ac00, 2), (0x6b400, 2), (0x8c411, 2), (0x9cc00, 2), (0xa8015, 2), (0xad400, 2), (0xd6800, 2)], [inputWord 0x7c00 0x1fffff0000000 0x60c183060c183060c18306 0x40000000041041041041000000000001001001000040040040040000000040040040000000000041000000001000001041040001000000000040041040040041040041001001000000001000041001001001001000000000000000040000000000000001040000040040000000000001000000001000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x1041041000000041041000000040041000001001001001000001000001001000000001000040001000000001040001040040000040000041001041040001000000000001041040040040040040040040040000000000000001000000000000040001000001000040000000040000000000040 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x41041041041000000041041041041000000000000041041000000000041040001000000041000000000000000000041040001041040001000000001000000000000000041041041041041040001001040000000000000041041000000000000000000001000000041000000000001040000040000000001 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x40000000000041000040040040040041001040000000000041041000041000001041000000041000000001000000040041001041040000040000001041041001001000040041040041001000000000001041040000000001000041040000040000040000041000041041001001000000000041000000000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x1040041000040040041000001001040040001000040000041000041040041000000040040040041000000041000000001041001040000001040000040041041000041041040040000040040000000001000001040000040040041001000001000001000040041040000041000041000040000040000000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x40001040041001001001001041000001040000040001000000041041001040040000001001001040040000000041000001041041000000000001040001041000041041001040001041040000000000000040000001040040001040041000000040000040001041001000000041040040001000001000000 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1041040001000041000041000041000000000000000000000000000000001041000000000000001041041041041041040040040040000000000000000000041041041000001041040001040000000000001041041041001041001041041041040000001000000000000000000000000000000000040000 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x1040041041041041041041000000000001000041041041041041041041041041041041040001041041041001040000000000000041041041000000000000000000000000000000001041000000000000000001000000000000000000001041040000000000000000000000001000000000000000 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_0 : (u170.roots.take 1).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_1 : ((u170.roots.drop 1).take 1).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_2 : ((u170.roots.drop 2).take 1).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_3 : ((u170.roots.drop 3).take 1).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_4 : ((u170.roots.drop 4).take 1).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem x170_5 : (u170.roots.drop 5).all (Restricted.closeWith u170 []) = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z170 : R s1020 0x1fffc1f 11 := Restricted.jobWith s1020 u170 [] (by decide +kernel) (bc z1 (bc z2 (bc z3 (bc z74 (bc z76 (bc z77 (bc z78 (bc z0 (bc z75 (bc z79 (bc z80 (bc z81 (bc z82 (bc z83 (bc z84 (bc z85 (bc z86 (bc z87 (bc z88 (bc z89 (bc z90 (bc z91 (bc z92 (bc z93 (bc z94 (bc z95 (bc z4 (bc z96 (bc z97 (bc z98 (bc z99 (bc z5 (bc z6 (bc z7 (bc z8 (bc z9 (bc z10 (bc z11 (bc z12 (bc z100 (bc z13 (bc z14 (bc z15 (bc z101 (bc z16 (bc z17 (bc z18 (bc z19 (bc z20 (bc z21 (bc z22 (bc z102 (bc z103 (bc z104 (bc z105 (bc z106 (bc z107 (bc z108 (bc z109 (bc z23 (bc z24 (bc z110 (bc z111 (bc z25 (bc z26 (bc z27 (bc z28 (bc z112 (bc z113 (bc z114 (bc z29 (bc z30 (bc z31 (bc z32 (bc z33 (bc z34 (bc z115 (bc z116 (bc z117 (bc z118 (bc z119 (bc z120 (bc z121 (bc z122 (bc z123 (bc z124 (bc z125 (bc z126 (bc z127 (bc z35 (bc z128 (bc z36 (bc z129 (bc z37 (bc z130 (bc z38 (bc z39 (bc z40 (bc z41 (bc z42 (bc z43 (bc z44 (bc z45 (bc z46 (bc z47 (bc z48 (bc z49 (bc z131 (bc z132 (bc z133 (bc z134 (bc z135 (bc z136 (bc z137 (bc z138 (bc z139 (bc z50 (bc z51 (bc z52 (bc z140 (bc z141 (bc z142 (bc z143 (bc z144 (bc z145 (bc z146 (bc z147 (bc z148 (bc z149 (bc z150 (bc z151 (bc z152 (bc z153 (bc z154 (bc z155 (bc z156 (bc z157 (bc z158 (bc z159 (bc z160 (bc z53 (bc z54 (bc z161 (bc z162 (bc z55 (bc z56 (bc z163 (bc z164 (bc z57 (bc z58 (bc z165 (bc z166 (bc z59 (bc z167 (bc z168 (bc z60 (bc z61 (bc z62 (bc z63 (bc z169 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (all_first u170.roots (Restricted.closeWith u170 []) 1 x170_0 (all_next u170.roots (Restricted.closeWith u170 []) 1 1 x170_1 (all_next u170.roots (Restricted.closeWith u170 []) 2 1 x170_2 (all_next u170.roots (Restricted.closeWith u170 []) 3 1 x170_3 (all_next u170.roots (Restricted.closeWith u170 []) 4 1 x170_4 x170_5)))))
-
-theorem z171 : R s1020 0x1fffc1f 10 := Restricted.smaller s1020 z170 (by decide)
 
 theorem z172 : R s1017 0x17bdc17 9 := moveW z74 0xc5a71611c258540 6 (by decide +kernel)
 
@@ -5041,12 +4873,6 @@ theorem z184 : R s1017 0xf781e 6 := Restricted.jobWith s1017 u184 [] (by decide 
 
 theorem z185 : R s1017 0x739c07 6 := moveW z5 0x3169c48c111c258540 7 (by decide +kernel)
 
-def u186 : Job := ⟨0xf7bc00, 0x628c00, 0xfffffffff, 0x0, 0x0, 6, [], [inputWord 0x78000 0xfff000 0x30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000 0xc30c30c30 0x0 0x0, inputWord 0x108400 0x3f03f 0x410410410 0x0 0x0, inputWord 0x210800 0x3f000fc0 0x104104104 0x0 0x0, inputWord 0x421000 0xfc0fc0000 0x41041041 0x0 0x0, inputWord 0x842000 0x0 0xaaaaaaaaa 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z186 : R s1017 0xf7bc00 6 := Restricted.jobWith s1017 u186 [] (by decide +kernel) bn bn (by decide +kernel)
-
 theorem z187 : R s1017 0x15ad415 6 := moveW z5 0xc56d572e2b0b88b62c0a81261105e0 12 (by decide +kernel)
 
 theorem z188 : R s1017 0x16b5816 6 := moveW z5 0x1cb52ecaaaf0ea2a2e0b88a02d8a8126078440 15 (by decide +kernel)
@@ -5106,8 +4932,6 @@ set_option maxHeartbeats 0 in
 theorem z205 : R s1017 0xe701c 5 := Restricted.jobWith s1017 u205 [] (by decide +kernel) bn bn (by decide +kernel)
 
 theorem z206 : R s1017 0x701c07 5 := moveW z13 0x20fb4eb0a3c8c111c250560 9 (by decide +kernel)
-
-theorem z207 : R s1017 0x739c00 5 := moveW z15 0x2d374590ab88c12e8478941 9 (by decide +kernel)
 
 theorem z208 : R s1017 0x1398013 5 := moveW z16 0x3169c58458540 5 (by decide +kernel)
 
@@ -5191,19 +5015,11 @@ theorem z237 : R s1017 0x1b0001b 4 := moveW z235 0x83f13bcab0a3c20 6 (by decide 
 
 theorem z238 : R s1017 0x1d0001d 4 := moveW z235 0x20fc4ef2b428f10020 7 (by decide +kernel)
 
-def u239 : Job := ⟨0xb5ac00, 0x208c00, 0xfffff, 0x0, 0x0, 4, [], [inputWord 0x58000 0x7c00 0x318c6 0x0 0x0, inputWord 0xb00000 0xf8000 0xc6318 0x0 0x0, inputWord 0x108400 0x7c1f 0x42108 0x0 0x0, inputWord 0x210800 0xf83e0 0x10842 0x0 0x0, inputWord 0x842000 0x0 0xad6b5 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z239 : R s1017 0xb5ac00 4 := Restricted.jobWith s1017 u239 [] (by decide +kernel) bn bn (by decide +kernel)
-
 def u240 : Job := ⟨0x1ce001c, 0x14a000c, 0x3ffff, 0x0, 0x0, 4, [], [inputWord 0x1c 0x3f 0x9249 0x0 0x0, inputWord 0xe0000 0xfc0 0x12492 0x0 0x0, inputWord 0x1c00000 0x3f000 0x24924 0x0 0x0, inputWord 0x420004 0x71c7 0x0 0x0 0x0, inputWord 0x840008 0x38 0x36db6 0x0 0x0, inputWord 0x1080010 0x38e00 0x9249 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z240 : R s1017 0x1ce001c 4 := Restricted.jobWith s1017 u240 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z241 : R s1017 0x1ff8000 4 := moveW z125 0x8be1174db2545905bf0ebb6ccaae8a 12 (by decide +kernel)
 
 def u242 : Job := ⟨0xf7800f, 0x62800f, 0xffffffff, 0x0, 0x0, 4, [], [inputWord 0xf 0xffff 0x0 0x0 0x0, inputWord 0x78000 0xff0000 0x33333333 0x0 0x0, inputWord 0xf00000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x108001 0xf000f 0x44444444 0x0 0x0, inputWord 0x210002 0xf0000f0 0x11111111 0x0 0x0, inputWord 0x420004 0xf0f00f00 0x0 0x0 0x0, inputWord 0x840008 0xf000 0xaaaaaaaa 0x0 0x0]⟩
 
@@ -5237,10 +5053,6 @@ theorem z252 : R s1017 0xe001c 3 := moveW z39 0x2117c67093d8458d42 7 (by decide 
 
 theorem z253 : R s1017 0x318003 3 := moveW z39 0x2b1a302b78540 5 (by decide +kernel)
 
-theorem z254 : R s1017 0x318c00 3 := moveW z38 0xac590a304b78941 6 (by decide +kernel)
-
-theorem z255 : R s1017 0x738000 3 := moveW z39 0x8be11545905beccaae8a 8 (by decide +kernel)
-
 theorem z256 : R s1017 0x1104411 3 := moveW z38 0xc46907082a6088200560 8 (by decide +kernel)
 
 theorem z257 : R s1017 0x1188011 3 := moveW z39 0x1ecc468f53e6c2280a81160 9 (by decide +kernel)
@@ -5248,8 +5060,6 @@ theorem z257 : R s1017 0x1188011 3 := moveW z39 0x1ecc468f53e6c2280a81160 9 (by 
 theorem z258 : R s1017 0x1290012 3 := moveW z39 0x53e2ac458aabe6c2282a81161 10 (by decide +kernel)
 
 theorem z259 : R s1017 0x1300013 3 := moveW z39 0x83f11ac28f0058450560 8 (by decide +kernel)
-
-theorem z260 : R s1017 0x1398000 3 := moveW z39 0x8be0fc45905beaca2e6a 8 (by decide +kernel)
 
 theorem z261 : R s1017 0x1500015 3 := moveW z39 0x83f11b428f0098450960 8 (by decide +kernel)
 
@@ -5272,8 +5082,6 @@ theorem z267 : R s1017 0xb02c0b 3 := moveW z266 0x83ef2ac28f5a820 6 (by decide +
 theorem z268 : R s1017 0x90012 2 := moveW z50 0x27161161 3 (by decide +kernel)
 
 theorem z269 : R s1017 0xc0018 2 := moveW z50 0x9c65061163 4 (by decide +kernel)
-
-theorem z270 : R s1017 0x318000 2 := moveW z50 0xac590a31eb 4 (by decide +kernel)
 
 theorem z271 : R s1017 0x1100011 2 := moveW z50 0xc469061160 4 (by decide +kernel)
 
@@ -5299,23 +5107,11 @@ theorem z277 : R s1017 0xb02c00 2 := moveW z274 0x20fbcab0a3d6a 5 (by decide +ke
 
 theorem z278 : R s1017 0x1906400 2 := moveW z274 0x24f83f12bc28f7296a 7 (by decide +kernel)
 
-def u279 : Job := ⟨0xef400, 0xac400, 0x7fff, 0x0, 0x0, 2, [], [inputWord 0xe8000 0x7fc0 0x4924 0x0 0x0, inputWord 0x8400 0x1c7 0x0 0x0 0x0, inputWord 0x21000 0xe00 0x1249 0x0 0x0, inputWord 0x42000 0x0 0x6db6 0x0 0x0, inputWord 0x84000 0x7038 0x0 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z279 : R s1017 0xef400 2 := Restricted.jobWith s1017 u279 [] (by decide +kernel) bn bn (by decide +kernel)
-
 def u280 : Job := ⟨0xc6300c, 0x42000c, 0xffff, 0x0, 0x0, 2, [], [inputWord 0xc 0xff 0x0 0x0 0x0, inputWord 0x60000 0xf00 0x4444 0x0 0x0, inputWord 0xc00000 0xf000 0x8888 0x0 0x0, inputWord 0x421004 0xff0f 0x1111 0x0 0x0, inputWord 0x842008 0xf0 0xeeee 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem z280 : R s1017 0xc6300c 2 := Restricted.jobWith s1017 u280 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z281 : R s1017 0x1de8000 2 := moveW z151 0x2537ca0f74db2c416fbbacda2e2a 11 (by decide +kernel)
-
-theorem z282 : R s1017 0x1e07800 2 := moveW z279 0x313bcad1abd6a 5 (by decide +kernel)
-
-theorem z283 : R s1017 0x1ef0000 2 := moveW z151 0x6b94d7ab0fbbacdaae2a 8 (by decide +kernel)
 
 def u284 : Job := ⟨0x6b40d, 0x2840d, 0x3ffff, 0x0, 0x0, 2, [], [inputWord 0xd 0x1ff 0x0 0x0 0x0, inputWord 0x68000 0x3f000 0x24924 0x0 0x0, inputWord 0x8401 0x7e07 0x0 0x0 0x0, inputWord 0x21004 0x38038 0x9249 0x0 0x0, inputWord 0x42008 0x1c0 0x36db6 0x0 0x0]⟩
 
@@ -5332,12 +5128,6 @@ theorem z285 : R s1017 0xd6800d 2 := Restricted.jobWith s1017 u285 [] (by decide
 theorem z286 : R s1017 0xe0380e 2 := moveW z284 0x2f2b46af5a820 5 (by decide +kernel)
 
 theorem z287 : R s1017 0xe7000e 2 := moveW z285 0xabef2b468f83c20 6 (by decide +kernel)
-
-def u288 : Job := ⟨0x1ce7000, 0x14a4000, 0xfffff, 0x0, 0x0, 2, [], [inputWord 0xe0000 0xff0 0x44444 0x0 0x0, inputWord 0x1c00000 0xff000 0x88888 0x0 0x0, inputWord 0x421000 0xf0f0 0x11111 0x0 0x0, inputWord 0x842000 0x0 0xeeeee 0x0 0x0, inputWord 0x1084000 0xf0f0f 0x0 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z288 : R s1017 0x1ce7000 2 := Restricted.jobWith s1017 u288 [] (by decide +kernel) bn bn (by decide +kernel)
 
 theorem z289 : R s1017 0x4411 1 := moveW z53 0x7098220940 4 (by decide +kernel)
 
@@ -5383,8 +5173,6 @@ theorem z303 : R s1017 0x6b400 1 := Restricted.jobWith s1017 u303 [] (by decide 
 
 theorem z304 : R s1017 0xa8015 1 := moveW z61 0x22e2384b02a04989e0 7 (by decide +kernel)
 
-theorem z305 : R s1017 0xad400 1 := moveW z59 0x5382e22a6b02a2478580 8 (by decide +kernel)
-
 theorem z306 : R s1017 0xe7000 1 := moveW z303 0x9bdca 2 (by decide +kernel)
 
 theorem z307 : R s1017 0x528005 1 := moveW z61 0xb2e909ae2e12c02509e0 8 (by decide +kernel)
@@ -5397,1569 +5185,1575 @@ theorem z310 : R s1017 0x700007 1 := moveW z61 0x83ed3ac28f005c250560 8 (by deci
 
 theorem z311 : R s1017 0x948009 1 := moveW z167 0x84af0a346b78d40 6 (by decide +kernel)
 
-theorem z312 : R s1017 0xa5000a 1 := moveW z167 0x1706c2ebab46b78d41 7 (by decide +kernel)
-
-theorem z313 : R s1017 0xc0300c 1 := moveW z301 0xbcad1 2 (by decide +kernel)
-
-def u314 : Job := ⟨0xc63000, 0x420000, 0xff, 0x0, 0x0, 1, [], [inputWord 0x60000 0xf 0x44 0x0 0x0, inputWord 0xc00000 0xf0 0x88 0x0 0x0, inputWord 0x421000 0xff 0x11 0x0 0x0, inputWord 0x842000 0x0 0xee 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z314 : R s1017 0xc63000 1 := Restricted.jobWith s1017 u314 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah0 : SubRefute 0x5014 2 := moveW (b := s1023) (c := s1020) z50 0x8ba0461162 4 (by decide +kernel)
 
-theorem z315 : R s1017 0xd68000 1 := moveW z167 0x7ca0f6caf05becda2e2a 8 (by decide +kernel)
-
-theorem z316 : R s1017 0xe0000e 1 := moveW z61 0x9c2f3b42af10d6370941 8 (by decide +kernel)
-
-theorem z317 : R s1017 0xe03800 1 := moveW z303 0xbcad1abd6a 4 (by decide +kernel)
-
-theorem z318 : R s1017 0xe70000 1 := moveW z167 0x535eabbecdaae2a 6 (by decide +kernel)
-
-theorem z319 : R s1017 0x14a0014 1 := moveW z61 0x74df353b0ab3e2e2284a81162 10 (by decide +kernel)
-
-theorem z320 : R s1017 0x14a5000 1 := moveW z60 0x153c3c0e202ca89180 7 (by decide +kernel)
-
-theorem z321 : R s1017 0x15a8000 1 := moveW z61 0x7ce0f74f105becea2e2a 8 (by decide +kernel)
-
-theorem z322 : R s1017 0x1600016 1 := moveW z61 0x30bb3aaa2384b0aa04989e1 9 (by decide +kernel)
-
-theorem z323 : R s1017 0x1605800 1 := moveW z59 0x1cb5382e22c0bc2ac4a8580 9 (by decide +kernel)
-
-theorem z324 : R s1017 0x16b0000 1 := moveW z61 0x539eac3eceaae2a 6 (by decide +kernel)
-
-theorem z325 : R s1017 0x19c8000 1 := moveW z167 0x20f6cb105beeda2e6a 7 (by decide +kernel)
-
-theorem z326 : R s1017 0x1ad0000 1 := moveW z167 0x1eac3eedaae6a 5 (by decide +kernel)
-
-theorem z327 : R s1017 0x1c07000 1 := moveW z303 0x93e2fc4af1b3dca 6 (by decide +kernel)
-
-def u328 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a279e79e79e79e79e79e79e79e79e79e79a69a69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659659659649249249249249249249249249249249248e38e38e38e38e38e38e38e38e28a28a2861860, 10, [(0x17bdc17, 10), (0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0x1fffc00, 8), (0xf7bc0f, 8), (0xbdc17, 7), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0x739c07, 7), (0xf7bc00, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17bdc00, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1ce701c, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0x529405, 6), (0x631806, 6), (0x14a5014, 6), (0x39c07, 6), (0xad415, 6), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x701c07, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x15ad400, 6), (0x1605816, 6), (0x16b5800, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0x7c1f, 6), (0xffc00, 6), (0x1f07c00, 6), (0xb5ac0b, 6), (0x5415, 5), (0x5816, 5), (0x6419, 5), (0x681a, 5), (0x31806, 5), (0x39c00, 5), (0xa5014, 5), (0xb5800, 5), (0x501405, 5), (0x529400, 5), (0x631800, 5), (0x701c00, 5), (0x1405014, 5), (0x1505400, 5), (0xd801b, 5), (0xf001e, 5), (0x1b0001b, 5), (0x1d0001d, 5), (0xb5ac00, 5), (0x1ce001c, 5), (0x1ff8000, 5), (0xf7800f, 5), (0x5014, 4), (0x6018, 4), (0x31800, 4), (0x501400, 4), (0x94812, 4), (0x98013, 4), (0xb0016, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x318003, 4), (0x318c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1500015, 4), (0x18c0018, 4), (0x1900019, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x5ac0b, 4), (0xb02c0b, 4), (0x90012, 3), (0xc0018, 3), (0x318000, 3), (0x1100011, 3), (0x1800018, 3), (0x5280a, 3), (0x5ac00, 3), (0xd6800, 3), (0x902409, 3), (0xb02c00, 3), (0x1906400, 3), (0xef400, 3), (0xc6300c, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x6b40d, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x1ce7000, 3), (0x4411, 2), (0x4812, 2), (0x18c00, 2), (0x52800, 2), (0x94800, 2), (0x300c00, 2), (0x902400, 2), (0x1104400, 2), (0x1c07, 2), (0x2c0b, 2), (0x29405, 2), (0x38007, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0xa8015, 2), (0xad400, 2), (0xe7000, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x948009, 2), (0xa5000a, 2), (0xc0300c, 2), (0xc63000, 2), (0xd68000, 2), (0xe0000e, 2), (0xe03800, 2), (0xe70000, 2), (0x14a0014, 2), (0x14a5000, 2), (0x15a8000, 2), (0x1600016, 2), (0x1605800, 2), (0x16b0000, 2), (0x19c8000, 2), (0x1ad0000, 2), (0x1c07000, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x41041040041001040041000000000001040040000000001041041040001000000041040041040041000001000000000000001000000041000000000001040000040040000001001041001001000000000041000000001001000040000000000000000000000001000001000000000040000000000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x40000041000000041000040001001000000000000001041041000001040001000001000001041000001040000040041040040040001000000000000001001040000001040001041000040000001041040040041000040040040001000000000000001001000040040000000000000000040000000 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x1041041041041040000041041040000001000000040000041040000041001000000000000000000001041041040041040000000001040000000001041041041040001040000000000000000041041040000000000000000000000001041040000001000000 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x41001041001041041001041000041001000000040000000000041001001041000041001000000040041000041000041001000001000000001040040040041040001000001000040040001040041001000000001040001040000000041040001040041000040000001000001000000000000040000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x40040000041040000041040040000041041041040040001040000000041000041000041041001000001040040000040041040000041000001001000001001040001001000001040001040040000040040000001001040001040000040001001001000041040000000040000040000000000001000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x1040000000000000000001040000000000000000001001041041041040000000000000001041041041041041041001041001041041001040041001040001000000040040040000000000000001040001000000041040000001000001000000000000000001040000000000001000000000000040 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1041041040000000000001041040041000001040041001040041040000000000000000000000000041001000000000041041041041040000041041040040000000000001041041041041040001040000000000001041041041000041041041000000000001041040040000040000000000001 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x1041041041041041040000041041041040041001040000041041000001000041001040001000041000000000000000041040000000001040001000040000000001041040001040000001000000000000000000041000000040041000000000000000001040000001000000000000 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z328 : R s1017 0x1fffc1f 10 := Restricted.jobWith s1017 u328 [] (by decide +kernel) (bc z172 (bc z173 (bc z174 (bc z175 (bc z176 (bc z177 (bc z178 (bc z179 (bc z180 (bc z181 (bc z182 (bc z183 (bc z184 (bc z185 (bc z186 (bc z187 (bc z188 (bc z189 (bc z190 (bc z191 (bc z192 (bc z193 (bc z194 (bc z195 (bc z196 (bc z197 (bc z198 (bc z199 (bc z200 (bc z201 (bc z202 (bc z203 (bc z204 (bc z205 (bc z206 (bc z207 (bc z208 (bc z209 (bc z210 (bc z211 (bc z212 (bc z213 (bc z214 (bc z215 (bc z216 (bc z217 (bc z218 (bc z219 (bc z220 (bc z221 (bc z222 (bc z223 (bc z224 (bc z225 (bc z226 (bc z227 (bc z228 (bc z229 (bc z230 (bc z231 (bc z232 (bc z233 (bc z234 (bc z235 (bc z236 (bc z237 (bc z238 (bc z239 (bc z240 (bc z241 (bc z242 (bc z243 (bc z244 (bc z245 (bc z246 (bc z247 (bc z248 (bc z249 (bc z250 (bc z251 (bc z252 (bc z253 (bc z254 (bc z255 (bc z256 (bc z257 (bc z258 (bc z259 (bc z260 (bc z261 (bc z262 (bc z263 (bc z264 (bc z265 (bc z266 (bc z267 (bc z268 (bc z269 (bc z270 (bc z271 (bc z272 (bc z273 (bc z274 (bc z275 (bc z276 (bc z277 (bc z278 (bc z279 (bc z280 (bc z281 (bc z282 (bc z283 (bc z284 (bc z285 (bc z286 (bc z287 (bc z288 (bc z289 (bc z290 (bc z291 (bc z292 (bc z293 (bc z294 (bc z295 (bc z296 (bc z297 (bc z298 (bc z299 (bc z300 (bc z301 (bc z302 (bc z303 (bc z304 (bc z305 (bc z306 (bc z307 (bc z308 (bc z309 (bc z310 (bc z311 (bc z312 (bc z313 (bc z314 (bc z315 (bc z316 (bc z317 (bc z318 (bc z319 (bc z320 (bc z321 (bc z322 (bc z323 (bc z324 (bc z325 (bc z326 (bc z327 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (by decide +kernel)
+theorem ah1 : SubRefute 0x6018 2 := moveW (b := s1023) (c := s1020) z50 0x8ba0d61163 4 (by decide +kernel)
 
-theorem z329 : R s1013 0x1fffc1f 10 := moveW z328 0x2d59ba4d8322b7a841 7 (by decide +kernel)
-
-theorem z330 : R s1005 0x1fffc1f 10 := moveW z328 0xc3aedaaa8cb2e6e9360c7ae2a00440 12 (by decide +kernel)
-
-theorem z331 : R s989 0x17bdc17 9 := moveW z74 0xb4eae8328478941 6 (by decide +kernel)
-
-def u332 : Job := ⟨0x1bdec1b, 0x128cc0b, 0xfffffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x1b 0x3ffff 0x41041041041041 0x0 0x0, inputWord 0x6c00 0xffffc0000 0x82082082082082 0x0 0x0, inputWord 0xd8000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0x1b00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x210802 0x3f00003f000fc0 0x104104104104104 0x0 0x0, inputWord 0x842008 0x3f000 0xaaaaaaaaaaaaaaa 0x0 0x0, inputWord 0x1084010 0xfc0fc0fc0000000 0x41041041041041 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z332 : R s989 0x1bdec1b 8 := Restricted.jobWith s989 u332 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah2 : SubRefute 0x31800 2 := moveW (b := s1023) (c := s1020) z50 0x0 0 (by decide +kernel)
 
-theorem z333 : R s989 0x1def41d 8 := moveW z332 0xb562b9ba4d82d8b7a841 8 (by decide +kernel)
-
-def u334 : Job := ⟨0x1ef781e, 0x16a480e, 0xfffffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x1e 0x3ffff 0x41041041041041 0x0 0x0, inputWord 0x7800 0x3ffc0000 0x186186186186186 0x0 0x0, inputWord 0xf0000 0x3ffc0000000 0x618618618618618 0x0 0x0, inputWord 0x1e00000 0xffffc0000000000 0x820820820820820 0x0 0x0, inputWord 0x210802 0xfc0000fc003f 0x208208208208208 0x0 0x0, inputWord 0x421004 0x3f000fc0000fc0 0x82082082082082 0x0 0x0, inputWord 0x842008 0x3f000 0xd34d34d34d34d34 0x0 0x0, inputWord 0x1084010 0xfc003f03f000000 0x41041041041041 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z334 : R s989 0x1ef781e 8 := Restricted.jobWith s989 u334 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah3 : SubRefute 0x90012 2 := moveW (b := s1023) (c := s1020) z50 0x27161161 3 (by decide +kernel)
 
-def u335 : Job := ⟨0xffc1f, 0xacc0f, 0x3ffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x1f 0xfffff 0x210842108421 0x0 0x0, inputWord 0x7c00 0x7fff00000 0xc6318c6318c6 0x0 0x0, inputWord 0xf8000 0x3fff800000000 0x318c6318c6318 0x0 0x0, inputWord 0x10802 0x3e0003e0 0x1084210842108 0x0 0x0, inputWord 0x21004 0x1f0000007c00 0x421084210842 0x0 0x0, inputWord 0x42008 0xf8000 0x294a5294a5294 0x0 0x0, inputWord 0x84010 0x3e007c0000000 0x210842108421 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z335 : R s989 0xffc1f 7 := Restricted.jobWith s989 u335 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u336 : Job := ⟨0x1f07c1f, 0x1604c0f, 0x3ffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x1f 0xfffff 0x210842108421 0x0 0x0, inputWord 0x7c00 0x7fff00000 0xc6318c6318c6 0x0 0x0, inputWord 0x1f00000 0x3fff800000000 0x318c6318c6318 0x0 0x0, inputWord 0x200802 0xf83e0003e0 0x0 0x0 0x0, inputWord 0x401004 0x1f0000007c00 0x421084210842 0x0 0x0, inputWord 0x802008 0xf8000 0x294a5294a5294 0x0 0x0, inputWord 0x1004010 0x3e007c0000000 0x210842108421 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z336 : R s989 0x1f07c1f 7 := Restricted.jobWith s989 u336 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah4 : SubRefute 0xc0018 2 := moveW (b := s1023) (c := s1020) z50 0x9c65061163 4 (by decide +kernel)
 
-theorem z337 : R s989 0x1ff801f 7 := moveW z336 0xb558b9ba4d8b20b7a841 8 (by decide +kernel)
-
-def u338 : Job := ⟨0x1fffc00, 0x16acc00, 0x3fffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x7c00 0x3ffff 0x30c30c30c30c3 0x0 0x0, inputWord 0xf8000 0xffffc0000 0xc30c30c30c30c 0x0 0x0, inputWord 0x1f00000 0x3ffff000000000 0x30c30c30c30c30 0x0 0x0, inputWord 0x210800 0x3f000000fc0 0x4104104104104 0x0 0x0, inputWord 0x421000 0xfc003f000000 0x1041041041041 0x0 0x0, inputWord 0x842000 0x0 0x2aaaaaaaaaaaaa 0x0 0x0, inputWord 0x1084000 0x3f000fc003f000 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z338 : R s989 0x1fffc00 7 := Restricted.jobWith s989 u338 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah5 : SubRefute 0x318000 2 := moveW (b := s1023) (c := s1020) z50 0xac590a31eb 4 (by decide +kernel)
 
-def u339 : Job := ⟨0xf7bc0f, 0x628c0f, 0xfffffffffffffff, 0x0, 0x0, 7, [], [inputWord 0xf 0xffffff 0x0 0x0 0x0, inputWord 0x3c00 0xfff000000 0xc30c30c30c30c3 0x0 0x0, inputWord 0x78000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x210802 0x3f000fc0000fc0 0x104104104104104 0x0 0x0, inputWord 0x421004 0xfc0fc000003f000 0x41041041041041 0x0 0x0, inputWord 0x842008 0xfc0000 0xaaaaaaaaaaaaaaa 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z339 : R s989 0xf7bc0f 7 := Restricted.jobWith s989 u339 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u340 : Job := ⟨0x1f07c00, 0x1604c00, 0xffffff, 0x0, 0x0, 6, [], [inputWord 0x7c00 0xfff 0x333333 0x0 0x0, inputWord 0x1f00000 0xfff000 0xcccccc 0x0 0x0, inputWord 0x200800 0xf0f0 0x0 0x0 0x0, inputWord 0x401000 0xf0000 0x111111 0x0 0x0, inputWord 0x802000 0x0 0xaaaaaa 0x0 0x0, inputWord 0x1004000 0xf00f00 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z340 : R s989 0x1f07c00 6 := Restricted.jobWith s989 u340 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah6 : SubRefute 0x501400 2 := moveW (b := s1023) (c := s1020) z50 0x2d1a416a 3 (by decide +kernel)
 
-theorem z341 : R s989 0x1ff8000 6 := moveW z340 0x2d562e6e9362c82dea 7 (by decide +kernel)
-
-def u342 : Job := ⟨0xdec1b, 0x8cc0b, 0xffffffff, 0x0, 0x0, 6, [], [inputWord 0x1b 0xfff 0x11111111 0x0 0x0, inputWord 0x6c00 0xfff000 0x22222222 0x0 0x0, inputWord 0xd8000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x10802 0xf00f0 0x44444444 0x0 0x0, inputWord 0x42008 0xf00 0xaaaaaaaa 0x0 0x0, inputWord 0x84010 0xf0f00000 0x11111111 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z342 : R s989 0xdec1b 6 := Restricted.jobWith s989 u342 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah7 : SubRefute 0x1100011 2 := moveW (b := s1023) (c := s1020) z50 0xc469061160 4 (by decide +kernel)
 
-theorem z343 : R s989 0xef41d 6 := moveW z342 0x22b9ba4d82d8b7a841 7 (by decide +kernel)
-
-theorem z344 : R s989 0xf781e 6 := moveW z192 0x745b1c3aedac68c9ba4d831eb00440 12 (by decide +kernel)
-
-theorem z345 : R s989 0x739c07 6 := moveW z4 0xb4eae8328478941 6 (by decide +kernel)
-
-def u346 : Job := ⟨0xb5ac0b, 0x208c0b, 0x7ffffffff, 0x0, 0x0, 6, [], [inputWord 0xb 0x7fff 0x0 0x0 0x0, inputWord 0x2c00 0x1ff8000 0x42108421 0x0 0x0, inputWord 0x58000 0x3e000000 0x18c6318c6 0x0 0x0, inputWord 0xb00000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x210802 0x7c1f003e0 0x84210842 0x0 0x0, inputWord 0x842008 0x7c00 0x56b5ad6b5 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z346 : R s989 0xb5ac0b 6 := Restricted.jobWith s989 u346 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah8 : SubRefute 0x1800018 2 := moveW (b := s1023) (c := s1020) z50 0xc46f061163 4 (by decide +kernel)
 
-theorem z347 : R s989 0xd6b40d 6 := moveW z346 0x2d58ae4d82d8b7a841 7 (by decide +kernel)
-
-def u348 : Job := ⟨0xf03c0f, 0x600c0f, 0xffffffff, 0x0, 0x0, 6, [], [inputWord 0xf 0xffff 0x0 0x0 0x0, inputWord 0x3c00 0xff0000 0x33333333 0x0 0x0, inputWord 0xf00000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x200802 0xff000f0 0x0 0x0 0x0, inputWord 0x401004 0xf0000f00 0x11111111 0x0 0x0, inputWord 0x802008 0xf000 0xaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z348 : R s989 0xf03c0f 6 := Restricted.jobWith s989 u348 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah9 : SubRefute 0x1c07 1 := moveW (b := s1023) (c := s1020) z61 0x13001832627816270540 8 (by decide +kernel)
 
-theorem z349 : R s989 0xf7800f 6 := moveW z348 0x2d562e4d8b20b7a841 7 (by decide +kernel)
-
-def u350 : Job := ⟨0xf7bc00, 0x628c00, 0xfffffffff, 0x0, 0x0, 6, [], [inputWord 0x3c00 0xfff 0xc30c30c3 0x0 0x0, inputWord 0x78000 0xfff000 0x30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000 0xc30c30c30 0x0 0x0, inputWord 0x210800 0x3f000fc0 0x104104104 0x0 0x0, inputWord 0x421000 0xfc0fc0000 0x41041041 0x0 0x0, inputWord 0x842000 0x0 0xaaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z350 : R s989 0xf7bc00 6 := Restricted.jobWith s989 u350 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah10 : SubRefute 0x2c0b 1 := moveW (b := s1023) (c := s1020) z61 0x1b401836637816370540 8 (by decide +kernel)
 
-theorem z351 : R s989 0x139cc13 6 := moveW z4 0x23a33c4584139eeab00a8128258020 12 (by decide +kernel)
-
-theorem z352 : R s989 0x15ad415 6 := moveW z4 0x24df353b0403e2eb284a81162a0020 12 (by decide +kernel)
-
-theorem z353 : R s989 0x1705c17 6 := moveW z5 0xb4eae8328478941 6 (by decide +kernel)
-
-theorem z354 : R s989 0x17b8017 6 := moveW z5 0xacece8ae84509e1 6 (by decide +kernel)
-
-theorem z355 : R s989 0x17bdc00 6 := moveW z5 0xc388e5ceab0ad4ea29eb02ac488580 12 (by decide +kernel)
-
-def u356 : Job := ⟨0x19ce419, 0x108c409, 0x7ffffffff, 0x0, 0x0, 6, [], [inputWord 0x19 0x3ff 0x42108421 0x0 0x0, inputWord 0x6400 0xffc00 0x84210842 0x0 0x0, inputWord 0xc8000 0x3ff00000 0x108421084 0x0 0x0, inputWord 0x1900000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x842008 0x3e0 0x5ad6b5ad6 0x0 0x0, inputWord 0x1084010 0x7fe0f8000 0x42108421 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z356 : R s989 0x19ce419 6 := Restricted.jobWith s989 u356 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah11 : SubRefute 0x4c13 1 := moveW (b := s1023) (c := s1020) z61 0x2472e04985e0 5 (by decide +kernel)
 
-def u357 : Job := ⟨0x1b06c1b, 0x1204c0b, 0xffffffff, 0x0, 0x0, 6, [], [inputWord 0x1b 0xfff 0x11111111 0x0 0x0, inputWord 0x6c00 0xfff000 0x22222222 0x0 0x0, inputWord 0x1b00000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x200802 0xf0f00f0 0x0 0x0 0x0, inputWord 0x802008 0xf00 0xaaaaaaaa 0x0 0x0, inputWord 0x1004010 0xf0f00000 0x11111111 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z357 : R s989 0x1b06c1b 6 := Restricted.jobWith s989 u357 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u358 : Job := ⟨0x1bd801b, 0x128800b, 0x7ffffffff, 0x0, 0x0, 6, [], [inputWord 0x1b 0x7fff 0x42108421 0x0 0x0, inputWord 0xd8000 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0x1b00000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x210002 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x840008 0x7c00 0x5294a5294 0x0 0x0, inputWord 0x1080010 0x7c1f00000 0x42108421 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z358 : R s989 0x1bd801b 6 := Restricted.jobWith s989 u358 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah12 : SubRefute 0x5415 3 := moveW (b := s1023) (c := s1020) z39 0x22e810027818458940 7 (by decide +kernel)
 
-def u359 : Job := ⟨0x1bdec00, 0x128cc00, 0x7ffffffff, 0x0, 0x0, 6, [], [inputWord 0x6c00 0x7fff 0x42108421 0x0 0x0, inputWord 0xd8000 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0x1b00000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x210800 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x842000 0x0 0x56b5ad6b5 0x0 0x0, inputWord 0x1084000 0x7c1f07c00 0x0 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z359 : R s989 0x1bdec00 6 := Restricted.jobWith s989 u359 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z360 : R s989 0x1d0741d 6 := moveW z358 0xb566e9360c7a841 6 (by decide +kernel)
-
-theorem z361 : R s989 0x1de801d 6 := moveW z357 0xb566e9362b7a841 6 (by decide +kernel)
-
-theorem z362 : R s989 0x1def400 6 := moveW z359 0x2d58ae6e9360b62dea 7 (by decide +kernel)
-
-theorem z363 : R s989 0x1e0781e 6 := moveW z195 0x2b174db26456fc3aeda32cb10020 11 (by decide +kernel)
-
-theorem z364 : R s989 0x1ef001e 6 := moveW z195 0x2afc4ef2b468f83c20 7 (by decide +kernel)
-
-def u365 : Job := ⟨0xf03c00, 0x600c00, 0xffff, 0x0, 0x0, 5, [], [inputWord 0x3c00 0xff 0x3333 0x0 0x0, inputWord 0xf00000 0xff00 0xcccc 0x0 0x0, inputWord 0x200800 0xff0 0x0 0x0 0x0, inputWord 0x401000 0xf000 0x1111 0x0 0x0, inputWord 0x802000 0x0 0xaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z365 : R s989 0xf03c00 5 := Restricted.jobWith s989 u365 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah13 : SubRefute 0x5816 3 := moveW (b := s1023) (c := s1020) z39 0x8ba047898458941 6 (by decide +kernel)
 
-theorem z366 : R s989 0xf78000 5 := moveW z365 0xb558b9362c82dea 6 (by decide +kernel)
-
-theorem z367 : R s989 0x1700017 5 := moveW z10 0xb4eae13a8478941 6 (by decide +kernel)
-
-theorem z368 : R s989 0x1705c00 5 := moveW z10 0xc4ed3ab9eea100a61160 8 (by decide +kernel)
-
-theorem z369 : R s989 0x17b8000 5 := moveW z10 0xc4c937cd44a3c0fb3aaa89200 10 (by decide +kernel)
-
-theorem z370 : R s989 0x1bd8000 5 := moveW z365 0xc56d56ad8b9b64c82dea 8 (by decide +kernel)
-
-theorem z371 : R s989 0x1d07400 5 := moveW z365 0xc55cb 2 (by decide +kernel)
-
-theorem z372 : R s989 0xb5816 5 := moveW z16 0x2d3aba848ba047898458941 9 (by decide +kernel)
-
-theorem z373 : R s989 0xd681a 5 := moveW z214 0x1d06c30ebb6909ba4d7ac20 9 (by decide +kernel)
-
-theorem z374 : R s989 0xe701c 5 := moveW z214 0x745b17c58fc3aeda3040 8 (by decide +kernel)
-
-theorem z375 : R s989 0x701c07 5 := moveW z13 0xb4eaea118e8304478941 8 (by decide +kernel)
-
-theorem z376 : R s989 0x738007 5 := moveW z13 0x26eb4d64aba8b89044509e1 9 (by decide +kernel)
-
-theorem z377 : R s989 0x739c00 5 := moveW z15 0xb4eae8328478941 6 (by decide +kernel)
-
-def u378 : Job := ⟨0xb5800b, 0x20800b, 0xfffff, 0x0, 0x0, 5, [], [inputWord 0xb 0xfff 0x0 0x0 0x0, inputWord 0x58000 0xf000 0x33333 0x0 0x0, inputWord 0xb00000 0xf0000 0xccccc 0x0 0x0, inputWord 0x210002 0xf00f0 0x11111 0x0 0x0, inputWord 0x840008 0xf00 0xaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z378 : R s989 0xb5800b 5 := Restricted.jobWith s989 u378 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah14 : SubRefute 0x6419 3 := moveW (b := s1023) (c := s1020) z39 0x8ba0d190037818458d40 8 (by decide +kernel)
 
-def u379 : Job := ⟨0xb5ac00, 0x208c00, 0xfffff, 0x0, 0x0, 5, [], [inputWord 0x2c00 0x3ff 0x8421 0x0 0x0, inputWord 0x58000 0x7c00 0x318c6 0x0 0x0, inputWord 0xb00000 0xf8000 0xc6318 0x0 0x0, inputWord 0x210800 0xf83e0 0x10842 0x0 0x0, inputWord 0x842000 0x0 0xad6b5 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z379 : R s989 0xb5ac00 5 := Restricted.jobWith s989 u379 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z380 : R s989 0xd0340d 5 := moveW z378 0x2d59360c7a841 5 (by decide +kernel)
-
-theorem z381 : R s989 0xd6b400 5 := moveW z379 0xb562b9360b62dea 6 (by decide +kernel)
-
-theorem z382 : R s989 0x1304c13 5 := moveW z13 0x8ec4ea4a39ee02a0458020 9 (by decide +kernel)
-
-theorem z383 : R s989 0x1398013 5 := moveW z15 0x8cf11612aea31e28100258020 10 (by decide +kernel)
-
-theorem z384 : R s989 0x139cc00 5 := moveW z13 0x8e5cc2b539eb02b04a8680 9 (by decide +kernel)
-
-theorem z385 : R s989 0x1505415 5 := moveW z15 0xc4ecea122e12a0458820 8 (by decide +kernel)
-
-theorem z386 : R s989 0x15a8015 5 := moveW z13 0x937cf0403ecea022a8116010020 11 (by decide +kernel)
-
-theorem z387 : R s989 0x15ad400 5 := moveW z13 0x9b9537ab0f03d6e802cb0aa8488580 12 (by decide +kernel)
-
-theorem z388 : R s989 0x1906419 5 := moveW z204 0xc0ef2a360d5aa63005c0 8 (by decide +kernel)
-
-theorem z389 : R s989 0x19c8019 5 := moveW z204 0x90c2384b10b868d7ae63005c0 10 (by decide +kernel)
-
-theorem z390 : R s989 0x1ad001a 5 := moveW z214 0xabf13bca8f83c20 6 (by decide +kernel)
-
-theorem z391 : R s989 0x1c0701c 5 := moveW z214 0xb3dd36c98fc3aeda3040 8 (by decide +kernel)
-
-def u392 : Job := ⟨0x7bc0f, 0x28c0f, 0xffffffff, 0x0, 0x0, 5, [], [inputWord 0xf 0xffff 0x0 0x0 0x0, inputWord 0x3c00 0xff0000 0x33333333 0x0 0x0, inputWord 0x78000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x10802 0xf000f0 0x44444444 0x0 0x0, inputWord 0x21004 0xf0000f00 0x11111111 0x0 0x0, inputWord 0x42008 0xf000 0xaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z392 : R s989 0x7bc0f 5 := Restricted.jobWith s989 u392 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah15 : SubRefute 0x681a 3 := moveW (b := s1023) (c := s1020) z39 0x22e8346478d8458d41 7 (by decide +kernel)
 
-def u393 : Job := ⟨0xe7380e, 0x62080e, 0x7ffffffff, 0x0, 0x0, 5, [], [inputWord 0xe 0x7fff 0x0 0x0 0x0, inputWord 0x3800 0xf8000 0xc6318c63 0x0 0x0, inputWord 0x70000 0x1f00000 0x318c6318c 0x0 0x0, inputWord 0xe00000 0x7fe000000 0x421084210 0x0 0x0, inputWord 0x210802 0x3e0f801f 0x108421084 0x0 0x0, inputWord 0x421004 0x7c1f003e0 0x42108421 0x0 0x0, inputWord 0x842008 0x7c00 0x6b5ad6b5a 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z393 : R s989 0xe7380e 5 := Restricted.jobWith s989 u393 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z394 : R s989 0x318003 4 := moveW z23 0x61044aba8c809e408941 8 (by decide +kernel)
-
-theorem z395 : R s989 0x318c00 4 := moveW z23 0x184aba8c02a0478960 7 (by decide +kernel)
-
-theorem z396 : R s989 0x501405 4 := moveW z23 0x2cea1142 3 (by decide +kernel)
-
-theorem z397 : R s989 0x529400 4 := moveW z23 0x2ce12a84889e0 5 (by decide +kernel)
-
-theorem z398 : R s989 0x701c00 4 := moveW z25 0x8eb4ea4a3a0461141 7 (by decide +kernel)
-
-theorem z399 : R s989 0x738000 4 := moveW z25 0x26eb4d64aba8b891e1 7 (by decide +kernel)
-
-def u400 : Job := ⟨0xb58000, 0x208000, 0xff, 0x0, 0x0, 4, [], [inputWord 0x58000 0xf 0x33 0x0 0x0, inputWord 0xb00000 0xf0 0xcc 0x0 0x0, inputWord 0x210000 0xf0 0x11 0x0 0x0, inputWord 0x840000 0x0 0xaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z400 : R s989 0xb58000 4 := Restricted.jobWith s989 u400 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah16 : SubRefute 0x701c 3 := moveW (b := s1023) (c := s1017) z251 0x9ba4d83041 4 (by decide +kernel)
 
-theorem z401 : R s989 0xd03400 4 := moveW z400 0xb564d831ea 4 (by decide +kernel)
-
-theorem z402 : R s989 0x1104411 4 := moveW z23 0x8e53b0402984a0040 7 (by decide +kernel)
-
-theorem z403 : R s989 0x1188011 4 := moveW z23 0xc3a849a98478040 6 (by decide +kernel)
-
-theorem z404 : R s989 0x1300013 4 := moveW z25 0x8ec4ea4a3a0458020 7 (by decide +kernel)
-
-theorem z405 : R s989 0x1398000 4 := moveW z25 0x173c3aaba11e1 5 (by decide +kernel)
-
-theorem z406 : R s989 0x1500015 4 := moveW z25 0x8ec4ec4a3a0458820 7 (by decide +kernel)
-
-theorem z407 : R s989 0x1505400 4 := moveW z25 0x26e23b13b116e8128b61141 9 (by decide +kernel)
-
-def u408 : Job := ⟨0x741d, 0x440d, 0x7fff, 0x0, 0x0, 4, [], [inputWord 0x1d 0x1ff 0x1249 0x0 0x0, inputWord 0x7400 0x7e00 0x6db6 0x0 0x0, inputWord 0x1004 0x38 0x2492 0x0 0x0, inputWord 0x2008 0x1c0 0x4924 0x0 0x0, inputWord 0x4010 0x7000 0x1249 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z408 : R s989 0x741d 4 := Restricted.jobWith s989 u408 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah17 : SubRefute 0x18c03 1 := moveW (b := s1023) (c := s1020) z61 0x1619adc078540 5 (by decide +kernel)
 
-theorem z409 : R s989 0x781e 4 := moveW z235 0x9ba4d831eb00440 6 (by decide +kernel)
-
-def u410 : Job := ⟨0x7bc00, 0x28c00, 0xffff, 0x0, 0x0, 4, [], [inputWord 0x3c00 0xff 0x3333 0x0 0x0, inputWord 0x78000 0xff00 0xcccc 0x0 0x0, inputWord 0x10800 0xf0 0x4444 0x0 0x0, inputWord 0x21000 0xf000 0x1111 0x0 0x0, inputWord 0x42000 0x0 0xaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z410 : R s989 0x7bc00 4 := Restricted.jobWith s989 u410 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah18 : SubRefute 0x29405 1 := moveW (b := s1023) (c := s1020) z61 0x9c44e8316078940 6 (by decide +kernel)
 
-theorem z411 : R s989 0xd801b 4 := moveW z408 0x26e9360c7a841 5 (by decide +kernel)
-
-theorem z412 : R s989 0xf001e 4 := moveW z235 0x8bc40 2 (by decide +kernel)
-
-def u413 : Job := ⟨0xce419, 0x8c409, 0x3ffff, 0x0, 0x0, 4, [], [inputWord 0x19 0x3f 0x9249 0x0 0x0, inputWord 0x6400 0xfc0 0x12492 0x0 0x0, inputWord 0xc8000 0x3f000 0x24924 0x0 0x0, inputWord 0x42008 0x38 0x36db6 0x0 0x0, inputWord 0x84010 0x38e00 0x9249 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z413 : R s989 0xce419 4 := Restricted.jobWith s989 u413 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah19 : SubRefute 0x31806 3 := moveW (b := s1023) (c := s1020) z39 0x20c78941 3 (by decide +kernel)
 
-theorem z414 : R s989 0xe73800 4 := moveW z121 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
-
-theorem z415 : R s989 0x1a0681a 4 := moveW z240 0x2d59ba4d8ac41 5 (by decide +kernel)
-
-theorem z416 : R s989 0x1ce001c 4 := moveW z240 0x0 0 (by decide +kernel)
-
-theorem z417 : R s989 0x318000 3 := moveW z35 0x184aba8c811e2 5 (by decide +kernel)
-
-theorem z418 : R s989 0x501400 3 := moveW z35 0x2cea1142 3 (by decide +kernel)
-
-theorem z419 : R s989 0x1100011 3 := moveW z35 0xc3a8461040 4 (by decide +kernel)
-
-theorem z420 : R s989 0x5415 3 := moveW z38 0x8b88a12a0458820 6 (by decide +kernel)
-
-theorem z421 : R s989 0x5816 3 := moveW z39 0x8ba047898458941 6 (by decide +kernel)
-
-theorem z422 : R s989 0x6419 3 := moveW z38 0x22e6354c2284a8116218820 9 (by decide +kernel)
-
-theorem z423 : R s989 0x681a 3 := moveW z39 0x22e8346478d8458d41 7 (by decide +kernel)
-
-theorem z424 : R s989 0x701c 3 := moveW z251 0x9ba4d83041 4 (by decide +kernel)
-
-theorem z425 : R s989 0x31806 3 := moveW z39 0x20c78941 3 (by decide +kernel)
-
-theorem z426 : R s989 0x39c00 3 := moveW z38 0x20c78941 3 (by decide +kernel)
-
-theorem z427 : R s989 0x94812 3 := moveW z39 0x9c5ee2302a81161 6 (by decide +kernel)
-
-theorem z428 : R s989 0x98013 3 := moveW z38 0x9c44c7b0828100258020 8 (by decide +kernel)
-
-theorem z429 : R s989 0xa5014 3 := moveW z39 0x53e6a73e2e2284a81162 8 (by decide +kernel)
-
-theorem z430 : R s989 0xb0016 3 := moveW z39 0x7c66f0898450961 6 (by decide +kernel)
-
-theorem z431 : R s989 0xb5800 3 := moveW z39 0x9bdca 2 (by decide +kernel)
-
-theorem z432 : R s989 0xc6018 3 := moveW z251 0xba0198da1 4 (by decide +kernel)
-
-theorem z433 : R s989 0xc8019 3 := moveW z38 0x2719304c7b0828116218820 9 (by decide +kernel)
-
-theorem z434 : R s989 0xd001a 3 := moveW z251 0x0 0 (by decide +kernel)
-
-theorem z435 : R s989 0xe001c 3 := moveW z39 0x2117c67093d8458d42 7 (by decide +kernel)
-
-theorem z436 : R s989 0x631800 3 := moveW z39 0x2cf832aa 3 (by decide +kernel)
-
-theorem z437 : R s989 0x1290012 3 := moveW z39 0x53e2ac458aabe6c2282a81161 10 (by decide +kernel)
-
-theorem z438 : R s989 0x1405014 3 := moveW z39 0xc3eca73e2e2284a81162 8 (by decide +kernel)
-
-theorem z439 : R s989 0x1806018 3 := moveW z251 0xc0ef20ba0198da1 6 (by decide +kernel)
-
-theorem z440 : R s989 0x18c0018 3 := moveW z251 0x90c2384b1098ee1 6 (by decide +kernel)
-
-theorem z441 : R s989 0x1a0001a 3 := moveW z39 0xc46f0abd8458d41 6 (by decide +kernel)
-
-theorem z442 : R s989 0x1c0001c 3 := moveW z39 0xc46f0b3d8458d42 6 (by decide +kernel)
-
-def u443 : Job := ⟨0x1b06c00, 0x1204c00, 0x7fff, 0x0, 0x0, 3, [], [inputWord 0x6c00 0x1ff 0x1249 0x0 0x0, inputWord 0x1b00000 0x7e00 0x6db6 0x0 0x0, inputWord 0x200800 0xe38 0x0 0x0 0x0, inputWord 0x802000 0x0 0x5b6d 0x0 0x0, inputWord 0x1004000 0x71c0 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z443 : R s989 0x1b06c00 3 := Restricted.jobWith s989 u443 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah20 : SubRefute 0x38007 1 := moveW (b := s1023) (c := s1020) z61 0x9c5c258540 4 (by decide +kernel)
 
-theorem z444 : R s989 0x1de8000 3 := moveW z443 0x2d59ba4d8adea 5 (by decide +kernel)
-
-theorem z445 : R s989 0x5ac0b 3 := moveW z134 0x20d78d41 3 (by decide +kernel)
-
-theorem z446 : R s989 0x6b40d 3 := moveW z134 0x1708c24b6ad8b185e350441 9 (by decide +kernel)
-
-theorem z447 : R s989 0xb02c0b 3 := moveW z266 0x1a3bcaada0e0d585e300540 9 (by decide +kernel)
-
-theorem z448 : R s989 0xd6800d 3 := moveW z266 0x1a384af058ecda2e2178c0110540 11 (by decide +kernel)
-
-theorem z449 : R s989 0x5014 2 := moveW z50 0x8ba0461162 4 (by decide +kernel)
-
-theorem z450 : R s989 0x6018 2 := moveW z50 0x8ba0d61163 4 (by decide +kernel)
-
-theorem z451 : R s989 0x31800 2 := moveW z50 0x0 0 (by decide +kernel)
-
-theorem z452 : R s989 0x90012 2 := moveW z50 0x27161161 3 (by decide +kernel)
-
-theorem z453 : R s989 0xc0018 2 := moveW z50 0x9c65061163 4 (by decide +kernel)
-
-theorem z454 : R s989 0x1800018 2 := moveW z50 0xc46f061163 4 (by decide +kernel)
-
-theorem z455 : R s989 0x340d 2 := moveW z140 0x24c6b06278d42 5 (by decide +kernel)
-
-theorem z456 : R s989 0x5800b 2 := moveW z140 0x20d78d41 3 (by decide +kernel)
-
-theorem z457 : R s989 0x5ac00 2 := moveW z141 0x20d78d41 3 (by decide +kernel)
-
-theorem z458 : R s989 0x6b400 2 := moveW z141 0x1708c02b905a17ac6160d41 9 (by decide +kernel)
-
-theorem z459 : R s989 0x902409 2 := moveW z274 0xbca8d8356078d40 6 (by decide +kernel)
-
-theorem z460 : R s989 0x948009 2 := moveW z274 0x84af0a346b78d40 6 (by decide +kernel)
-
-theorem z461 : R s989 0xb02c00 2 := moveW z273 0x1a3bcaad83561a0d41 7 (by decide +kernel)
-
-theorem z462 : R s989 0xd68000 2 := moveW z273 0x1a384823bc161b368b88de1 9 (by decide +kernel)
-
-theorem z463 : R s989 0x1906400 2 := moveW z273 0x90da3c4aed08e0da056170d41 10 (by decide +kernel)
-
-theorem z464 : R s989 0x19c8000 2 := moveW z273 0x90da308e12c4161bb68b98de1 10 (by decide +kernel)
-
-def u465 : Job := ⟨0xa5280a, 0x20080a, 0xffff, 0x0, 0x0, 2, [], [inputWord 0xa 0xff 0x0 0x0 0x0, inputWord 0x2800 0xf00 0x1111 0x0 0x0, inputWord 0x50000 0x0 0x6666 0x0 0x0, inputWord 0xa00000 0xf000 0x8888 0x0 0x0, inputWord 0x210802 0xff0f 0x2222 0x0 0x0, inputWord 0x842008 0xf0 0xdddd 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z465 : R s989 0xa5280a 2 := Restricted.jobWith s989 u465 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah21 : SubRefute 0x39c00 3 := moveW (b := s1023) (c := s1020) z39 0x0 0 (by decide +kernel)
 
-theorem z466 : R s989 0xc6300c 2 := moveW z465 0xb562b9360b62c41 6 (by decide +kernel)
-
-theorem z467 : R s989 0x1e07800 2 := moveW z151 0x52f0ebb6caaae6e9360a7ad8a 10 (by decide +kernel)
-
-theorem z468 : R s989 0x1ef0000 2 := moveW z151 0x6b94d7ab0fbbacdaae2a 8 (by decide +kernel)
-
-theorem z469 : R s989 0xe0380e 2 := moveW z285 0x2b16c9915beeda32cb10020 9 (by decide +kernel)
-
-theorem z470 : R s989 0xe7000e 2 := moveW z285 0xabef2b468f83c20 6 (by decide +kernel)
-
-theorem z471 : R s989 0x1ad6800 2 := moveW z158 0xabf13bca8f83d6a 6 (by decide +kernel)
-
-theorem z472 : R s989 0x1ce7000 2 := moveW z158 0x2cf74db253e2fc3aeda298a 9 (by decide +kernel)
-
-theorem z473 : R s989 0x1405 1 := moveW z53 0x142 1 (by decide +kernel)
-
-theorem z474 : R s989 0x2409 1 := moveW z53 0x1ac50862 3 (by decide +kernel)
-
-theorem z475 : R s989 0x4411 1 := moveW z53 0x1ca0298020040 5 (by decide +kernel)
-
-theorem z476 : R s989 0x18003 1 := moveW z53 0x831e208941 4 (by decide +kernel)
-
-theorem z477 : R s989 0x18c00 1 := moveW z53 0x8300a78960 4 (by decide +kernel)
-
-theorem z478 : R s989 0x29400 1 := moveW z53 0x4a889e0 3 (by decide +kernel)
-
-theorem z479 : R s989 0x48009 1 := moveW z53 0x931e250862 4 (by decide +kernel)
-
-theorem z480 : R s989 0x88011 1 := moveW z53 0x2a607a98020040 6 (by decide +kernel)
-
-theorem z481 : R s989 0x902400 1 := moveW z292 0xbca8d8356a 4 (by decide +kernel)
-
-theorem z482 : R s989 0x948000 1 := moveW z292 0x84af0a35eb 4 (by decide +kernel)
-
-theorem z483 : R s989 0x5280a 1 := moveW z167 0x20d78d41 3 (by decide +kernel)
-
-theorem z484 : R s989 0x6300c 1 := moveW z167 0x5c23062e4c6b06b78d42 8 (by decide +kernel)
-
-theorem z485 : R s989 0xd6800 1 := moveW z167 0x9bdca 2 (by decide +kernel)
-
-theorem z486 : R s989 0xe7000 1 := moveW z167 0x26a8adeb9360a72d8a 7 (by decide +kernel)
-
-theorem z487 : R s989 0x300c03 1 := moveW z59 0x2aea1141 3 (by decide +kernel)
-
-theorem z488 : R s989 0x528005 1 := moveW z59 0x59024b3a8b885e450441 8 (by decide +kernel)
-
-theorem z489 : R s989 0x601806 1 := moveW z61 0x2d3ab98e13a0c78941 7 (by decide +kernel)
-
-theorem z490 : R s989 0x630006 1 := moveW z61 0x26eb4d6eaae2e12c22509e1 9 (by decide +kernel)
-
-def u491 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69659659659659659659659659659659659649249249249249249249249249249249249249249248e38e38e38e38e38e38e38e38e38e38e38e38e28a28a2861860, 10, [(0x17bdc17, 10), (0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0x1fffc00, 8), (0xf7bc0f, 8), (0x1f07c00, 7), (0x1ff8000, 7), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0x739c07, 7), (0xb5ac0b, 7), (0xd6b40d, 7), (0xf03c0f, 7), (0xf7800f, 7), (0xf7bc00, 7), (0x139cc13, 7), (0x15ad415, 7), (0x1705c17, 7), (0x17b8017, 7), (0x17bdc00, 7), (0x19ce419, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1bdec00, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1def400, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0xf03c00, 6), (0xf78000, 6), (0x1700017, 6), (0x1705c00, 6), (0x17b8000, 6), (0x1bd8000, 6), (0x1d07400, 6), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x701c07, 6), (0x738007, 6), (0x739c00, 6), (0xb5800b, 6), (0xb5ac00, 6), (0xd0340d, 6), (0xd6b400, 6), (0x1304c13, 6), (0x1398013, 6), (0x139cc00, 6), (0x1505415, 6), (0x15a8015, 6), (0x15ad400, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0x7bc0f, 6), (0xe7380e, 6), (0x318003, 5), (0x318c00, 5), (0x501405, 5), (0x529400, 5), (0x701c00, 5), (0x738000, 5), (0xb58000, 5), (0xd03400, 5), (0x1104411, 5), (0x1188011, 5), (0x1300013, 5), (0x1398000, 5), (0x1500015, 5), (0x1505400, 5), (0x741d, 5), (0x781e, 5), (0x7bc00, 5), (0xd801b, 5), (0xf001e, 5), (0xce419, 5), (0xe73800, 5), (0x1a0681a, 5), (0x1ce001c, 5), (0x318000, 4), (0x501400, 4), (0x1100011, 4), (0x5415, 4), (0x5816, 4), (0x6419, 4), (0x681a, 4), (0x701c, 4), (0x31806, 4), (0x39c00, 4), (0x94812, 4), (0x98013, 4), (0xa5014, 4), (0xb0016, 4), (0xb5800, 4), (0xc6018, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x631800, 4), (0x1290012, 4), (0x1405014, 4), (0x1806018, 4), (0x18c0018, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x1b06c00, 4), (0x1de8000, 4), (0x5ac0b, 4), (0x6b40d, 4), (0xb02c0b, 4), (0xd6800d, 4), (0x5014, 3), (0x6018, 3), (0x31800, 3), (0x90012, 3), (0xc0018, 3), (0x1800018, 3), (0x340d, 3), (0x5800b, 3), (0x5ac00, 3), (0x6b400, 3), (0x902409, 3), (0x948009, 3), (0xb02c00, 3), (0xd68000, 3), (0x1906400, 3), (0x19c8000, 3), (0xa5280a, 3), (0xc6300c, 3), (0x1e07800, 3), (0x1ef0000, 3), (0xe0380e, 3), (0xe7000e, 3), (0x1ad6800, 3), (0x1ce7000, 3), (0x1405, 2), (0x2409, 2), (0x4411, 2), (0x18003, 2), (0x18c00, 2), (0x29400, 2), (0x48009, 2), (0x88011, 2), (0x902400, 2), (0x948000, 2), (0x5280a, 2), (0x6300c, 2), (0xd6800, 2), (0xe7000, 2), (0x300c03, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x41000041000041000000041000041000041041000041000000001000000000041000000000040000001000000040000000000041000040000040001001000001041041001000000000001000040001001001000000001041040041000040001000001000000040000000000001040040000000000 0x0, inputWord 0x7c00 0x1fffff0000000 0x60c183060c183060c18306 0x40040000000040041000040000000040040000040040040000040041040000040000040041040001001041000040040000000000001001040000041000000041041000041000000040000041000040001000000040040000000041001040040001000040000040000001000000000001000001000000000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x1001000000001000000001041000001001000001001001000001040000041001000001041001040000000000000000000041041041040001000000001041040040041000040040000001000040001000040040000001000001000041001001000040001000001000000040000000000040000040000000 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x41041000041041041041000000000000000000000041041001041041000041000000000000001041041041041041041041040000000001041041040000000000000000000000040000000000000000000000000041040000000000000000000000000000000000000000041040000000001000000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x40040040041041040001041040000000040041040041040001041000041040040040040041040001001040001000000040040041040040001000000041040001041000001040000001001041041000001040000000040001000000000000041040000040000040000001000001000000000000001000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x1001001041041001041040001000000001041001041001040041040040001001001001041001000041040000041000001040001001001001001000000001041040040000001040000041040000041040001040000001000040000000000000001041040000001000000040000040000000000000040 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x41041000000000040041041001000000000000000000000000000000041001000000000000000041040000001041041041000001041041000000000000001041041040001041041040000000001041041040000001041000040001041000000000000000001041041000000001000000000000000000001 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x41041000041041001041040041000041000041000041041041041000001000041041000000000000040000000000000041000000000041000040000040000000000001041041041041040000000000000001041041041000000000000041000000000000000000000041041041000000001000000000000 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z491 : R s989 0x1fffc1f 10 := Restricted.jobWith s989 u491 [] (by decide +kernel) (bc z331 (bc z332 (bc z333 (bc z334 (bc z335 (bc z336 (bc z337 (bc z338 (bc z339 (bc z340 (bc z341 (bc z342 (bc z343 (bc z344 (bc z345 (bc z346 (bc z347 (bc z348 (bc z349 (bc z350 (bc z351 (bc z352 (bc z353 (bc z354 (bc z355 (bc z356 (bc z357 (bc z358 (bc z359 (bc z360 (bc z361 (bc z362 (bc z363 (bc z364 (bc z365 (bc z366 (bc z367 (bc z368 (bc z369 (bc z370 (bc z371 (bc z372 (bc z373 (bc z374 (bc z375 (bc z376 (bc z377 (bc z378 (bc z379 (bc z380 (bc z381 (bc z382 (bc z383 (bc z384 (bc z385 (bc z386 (bc z387 (bc z388 (bc z389 (bc z390 (bc z391 (bc z392 (bc z393 (bc z394 (bc z395 (bc z396 (bc z397 (bc z398 (bc z399 (bc z400 (bc z401 (bc z402 (bc z403 (bc z404 (bc z405 (bc z406 (bc z407 (bc z408 (bc z409 (bc z410 (bc z411 (bc z412 (bc z413 (bc z414 (bc z415 (bc z416 (bc z417 (bc z418 (bc z419 (bc z420 (bc z421 (bc z422 (bc z423 (bc z424 (bc z425 (bc z426 (bc z427 (bc z428 (bc z429 (bc z430 (bc z431 (bc z432 (bc z433 (bc z434 (bc z435 (bc z436 (bc z437 (bc z438 (bc z439 (bc z440 (bc z441 (bc z442 (bc z443 (bc z444 (bc z445 (bc z446 (bc z447 (bc z448 (bc z449 (bc z450 (bc z451 (bc z452 (bc z453 (bc z454 (bc z455 (bc z456 (bc z457 (bc z458 (bc z459 (bc z460 (bc z461 (bc z462 (bc z463 (bc z464 (bc z465 (bc z466 (bc z467 (bc z468 (bc z469 (bc z470 (bc z471 (bc z472 (bc z473 (bc z474 (bc z475 (bc z476 (bc z477 (bc z478 (bc z479 (bc z480 (bc z481 (bc z482 (bc z483 (bc z484 (bc z485 (bc z486 (bc z487 (bc z488 (bc z489 (bc z490 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (by decide +kernel)
+theorem ah22 : SubRefute 0x5280a 1 := moveW (b := s1023) (c := s1020) z167 0x20d78d41 3 (by decide +kernel)
 
-theorem z492 : R s957 0x1fffc1f 10 := moveW z491 0x313bcad1a42af5a820 7 (by decide +kernel)
-
-theorem z493 : R s893 0x1fffc1f 10 := moveW z491 0x74db2545905bf0ebb68cb2eaa10020 12 (by decide +kernel)
-
-def u494 : Job := ⟨0xffc1f, 0xacc0f, 0x3ffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x1f 0xfffff 0x210842108421 0x0 0x0, inputWord 0x7c00 0x7fff00000 0xc6318c6318c6 0x0 0x0, inputWord 0xf8000 0x3fff800000000 0x318c6318c6318 0x0 0x0, inputWord 0x8401 0xf801f0001f 0x0 0x0 0x0, inputWord 0x10802 0x3e0003e0 0x1084210842108 0x0 0x0, inputWord 0x21004 0x1f0000007c00 0x421084210842 0x0 0x0, inputWord 0x84010 0x3e007c0000000 0x210842108421 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z494 : R s765 0xffc1f 8 := Restricted.jobWith s765 u494 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah23 : SubRefute 0x5ac00 1 := moveW (b := s1023) (c := s1020) z167 0x0 0 (by decide +kernel)
 
-theorem z495 : R s765 0x1f07c1f 8 := moveW z494 0x83f13bcad1ac28f5a820 8 (by decide +kernel)
-
-theorem z496 : R s765 0x1ff801f 8 := moveW z494 0x8be1174db2545905bf0ebb6ccaae8a10020 14 (by decide +kernel)
-
-def u497 : Job := ⟨0x1bdec1b, 0x128cc0b, 0xfffffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x1b 0x3ffff 0x41041041041041 0x0 0x0, inputWord 0x6c00 0xffffc0000 0x82082082082082 0x0 0x0, inputWord 0xd8000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0x1b00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f000fc003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f00003f000fc0 0x104104104104104 0x0 0x0, inputWord 0x1084010 0xfc0fc0fc0000000 0x41041041041041 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z497 : R s765 0x1bdec1b 8 := Restricted.jobWith s765 u497 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah24 : SubRefute 0x94812 3 := moveW (b := s1023) (c := s1020) z39 0x9c5ee2302a81161 6 (by decide +kernel)
 
-theorem z498 : R s765 0x1def41d 8 := moveW z497 0xb562b9ba4d82d8b7a841 8 (by decide +kernel)
-
-theorem z499 : R s765 0x1ef781e 8 := moveW z497 0x52ecac3aedaae8a8ae6e9360a7ad8a00440 14 (by decide +kernel)
-
-def u500 : Job := ⟨0xf781e, 0xa480e, 0x7ffffffff, 0x0, 0x0, 7, [], [inputWord 0x1e 0x7fff 0x42108421 0x0 0x0, inputWord 0x7800 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0xf0000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x10802 0xf801f 0x210842108 0x0 0x0, inputWord 0x21004 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x84010 0x7c1f00000 0x42108421 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z500 : R s765 0xf781e 7 := Restricted.jobWith s765 u500 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah25 : SubRefute 0x98013 3 := moveW (b := s1023) (c := s1020) z39 0x9c58458540 4 (by decide +kernel)
 
-theorem z501 : R s765 0x1bd801b 7 := moveW z500 0x94e3274db2c4590bbaada31eb10020 12 (by decide +kernel)
-
-theorem z502 : R s765 0x1d0741d 7 := moveW z500 0xc4ef2b46905a820 6 (by decide +kernel)
-
-def u503 : Job := ⟨0x1fffc00, 0x16acc00, 0x3fffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x7c00 0x3ffff 0x30c30c30c30c3 0x0 0x0, inputWord 0xf8000 0xffffc0000 0xc30c30c30c30c 0x0 0x0, inputWord 0x1f00000 0x3ffff000000000 0x30c30c30c30c30 0x0 0x0, inputWord 0x108400 0xfc003f 0x10410410410410 0x0 0x0, inputWord 0x210800 0x3f000000fc0 0x4104104104104 0x0 0x0, inputWord 0x421000 0xfc003f000000 0x1041041041041 0x0 0x0, inputWord 0x1084000 0x3f000fc003f000 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z503 : R s765 0x1fffc00 7 := Restricted.jobWith s765 u503 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah26 : SubRefute 0xa5014 3 := moveW (b := s1023) (c := s1020) z39 0x53e6a73e2e2284a81162 8 (by decide +kernel)
 
-def u504 : Job := ⟨0xf7bc0f, 0x628c0f, 0xfffffffffffffff, 0x0, 0x0, 7, [], [inputWord 0xf 0xffffff 0x0 0x0 0x0, inputWord 0x3c00 0xfff000000 0xc30c30c30c30c3 0x0 0x0, inputWord 0x78000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f03f00003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f000fc0000fc0 0x104104104104104 0x0 0x0, inputWord 0x421004 0xfc0fc000003f000 0x41041041041041 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z504 : R s765 0xf7bc0f 7 := Restricted.jobWith s765 u504 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u505 : Job := ⟨0x17bdc17, 0x16acc07, 0xffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x17 0xfff 0x111111111111 0x0 0x0, inputWord 0x5c00 0xfff000 0x222222222222 0x0 0x0, inputWord 0xb8000 0xfff000000 0x444444444444 0x0 0x0, inputWord 0x1700000 0xfff000000000 0x888888888888 0x0 0x0, inputWord 0x108401 0xf00f00f 0x888888888888 0x0 0x0, inputWord 0x210802 0xf0000f00f0 0x444444444444 0x0 0x0, inputWord 0x421004 0xf00f0000f00 0x222222222222 0x0 0x0, inputWord 0x1084010 0xf00f00f00000 0x111111111111 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z505 : R s765 0x17bdc17 7 := Restricted.jobWith s765 u505 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah27 : SubRefute 0xb0016 3 := moveW (b := s1023) (c := s1020) z39 0x7c66f0898450961 6 (by decide +kernel)
 
-def u506 : Job := ⟨0xdec1b, 0x8cc0b, 0xffffffff, 0x0, 0x0, 6, [], [inputWord 0x1b 0xfff 0x11111111 0x0 0x0, inputWord 0x6c00 0xfff000 0x22222222 0x0 0x0, inputWord 0xd8000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x8401 0xf00f00f 0x0 0x0 0x0, inputWord 0x10802 0xf00f0 0x44444444 0x0 0x0, inputWord 0x84010 0xf0f00000 0x11111111 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z506 : R s765 0xdec1b 6 := Restricted.jobWith s765 u506 [] (by decide +kernel) bn bn (by decide +kernel)
-
-theorem z507 : R s765 0xef41d 6 := moveW z506 0x22b9ba4d82d8b7a841 7 (by decide +kernel)
-
-def u508 : Job := ⟨0xf7bc00, 0x628c00, 0xfffffffff, 0x0, 0x0, 6, [], [inputWord 0x3c00 0xfff 0xc30c30c3 0x0 0x0, inputWord 0x78000 0xfff000 0x30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000 0xc30c30c30 0x0 0x0, inputWord 0x108400 0x3f03f 0x410410410 0x0 0x0, inputWord 0x210800 0x3f000fc0 0x104104104 0x0 0x0, inputWord 0x421000 0xfc0fc0000 0x41041041 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z508 : R s765 0xf7bc00 6 := Restricted.jobWith s765 u508 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah28 : SubRefute 0xb5800 3 := moveW (b := s1023) (c := s1020) z39 0x9bdca 2 (by decide +kernel)
 
-theorem z509 : R s765 0x1b06c1b 6 := moveW z506 0x20fc4ef2ac28f5a820 7 (by decide +kernel)
-
-theorem z510 : R s765 0x1de801d 6 := moveW z506 0x2537ca0f74db2c416fbbacda2e2a10020 13 (by decide +kernel)
-
-theorem z511 : R s765 0x1e0781e 6 := moveW z506 0x52f0ebb6caaae6e9360a7ad8a00440 12 (by decide +kernel)
-
-theorem z512 : R s765 0x1ef001e 6 := moveW z506 0x1ae535eac3eeeb36ab8a840 9 (by decide +kernel)
-
-theorem z513 : R s765 0x6c1b 5 := moveW z10 0x5b46bc0c8d9adc3a100378540 10 (by decide +kernel)
-
-theorem z514 : R s765 0xe801d 5 := moveW z10 0x8cb1124a711b843a100378940 10 (by decide +kernel)
-
-theorem z515 : R s765 0x1e0001e 5 := moveW z10 0xb92d3ab86e10e8400de250020 10 (by decide +kernel)
-
-theorem z516 : R s765 0xb5816 5 := moveW z16 0x2d3aba848ba047898458941 9 (by decide +kernel)
-
-theorem z517 : R s765 0xd681a 5 := moveW z205 0x20d940436356c8adc308a61 9 (by decide +kernel)
-
-theorem z518 : R s765 0xe701c 5 := moveW z205 0x24c70e62 3 (by decide +kernel)
-
-theorem z519 : R s765 0x739c00 5 := moveW z16 0x0 0 (by decide +kernel)
-
-theorem z520 : R s765 0x1398013 5 := moveW z16 0x3169c58458540 5 (by decide +kernel)
-
-theorem z521 : R s765 0x1505415 5 := moveW z16 0x2b6c562e810027818458940 9 (by decide +kernel)
-
-theorem z522 : R s765 0x1906419 5 := moveW z205 0x24dc0ef2a34436354c8a9c300a60 11 (by decide +kernel)
-
-theorem z523 : R s765 0x19c8019 5 := moveW z205 0x1a393592c322cb8e8d7b1c300a60 11 (by decide +kernel)
-
-theorem z524 : R s765 0x1ad001a 5 := moveW z205 0x60a2c189acc464cb8ead831c308a61 12 (by decide +kernel)
-
-theorem z525 : R s765 0x1c0701c 5 := moveW z205 0xc0aecb464c70e62 6 (by decide +kernel)
-
-def u526 : Job := ⟨0xb5ac0b, 0x208c0b, 0x7ffffffff, 0x0, 0x0, 5, [], [inputWord 0xb 0x7fff 0x0 0x0 0x0, inputWord 0x2c00 0x1ff8000 0x42108421 0x0 0x0, inputWord 0x58000 0x3e000000 0x18c6318c6 0x0 0x0, inputWord 0xb00000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x108401 0x3e0f801f 0x210842108 0x0 0x0, inputWord 0x210802 0x7c1f003e0 0x84210842 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z526 : R s765 0xb5ac0b 5 := Restricted.jobWith s765 u526 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah29 : SubRefute 0xc6018 3 := moveW (b := s1023) (c := s1017) z251 0xba0198da1 4 (by decide +kernel)
 
-theorem z527 : R s765 0xd6b40d 5 := moveW z526 0x2d58ae4d82d8b7a841 7 (by decide +kernel)
-
-theorem z528 : R s765 0xe7380e 5 := moveW z526 0x52ecabb6aba2a2b9360a7ad8a00440 12 (by decide +kernel)
-
-def u529 : Job := ⟨0x1bdec00, 0x128cc00, 0x7ffffffff, 0x0, 0x0, 5, [], [inputWord 0x6c00 0x7fff 0x42108421 0x0 0x0, inputWord 0xd8000 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0x1b00000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x108400 0xf801f 0x210842108 0x0 0x0, inputWord 0x210800 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x1084000 0x7c1f07c00 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z529 : R s765 0x1bdec00 5 := Restricted.jobWith s765 u529 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah30 : SubRefute 0xc8019 3 := moveW (b := s1023) (c := s1020) z39 0x2719418458d40 5 (by decide +kernel)
 
-theorem z530 : R s765 0x1def400 5 := moveW z529 0x2d58ae6e9360b62dea 7 (by decide +kernel)
-
-theorem z531 : R s765 0x1ef7800 5 := moveW z529 0x52ecac3aedaae8a8ae6e9360a7ad8a 12 (by decide +kernel)
-
-theorem z532 : R s765 0x6419 4 := moveW z25 0x5366a235ca8102300560 8 (by decide +kernel)
-
-theorem z533 : R s765 0x681a 4 := moveW z25 0x6d98c8d70e0408d61 7 (by decide +kernel)
-
-theorem z534 : R s765 0xc8019 4 := moveW z25 0x911ee8102300560 6 (by decide +kernel)
-
-theorem z535 : R s765 0xe001c 4 := moveW z25 0x9122e8102358441 6 (by decide +kernel)
-
-theorem z536 : R s765 0x1a0001a 4 := moveW z25 0xc4ee4aba0408d61 6 (by decide +kernel)
-
-theorem z537 : R s765 0x1c0001c 4 := moveW z25 0x313b92ce8102358441 7 (by decide +kernel)
-
-def u538 : Job := ⟨0xb5ac00, 0x208c00, 0xfffff, 0x0, 0x0, 4, [], [inputWord 0x2c00 0x3ff 0x8421 0x0 0x0, inputWord 0x58000 0x7c00 0x318c6 0x0 0x0, inputWord 0xb00000 0xf8000 0xc6318 0x0 0x0, inputWord 0x108400 0x7c1f 0x42108 0x0 0x0, inputWord 0x210800 0xf83e0 0x10842 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z538 : R s765 0xb5ac00 4 := Restricted.jobWith s765 u538 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah31 : SubRefute 0xd001a 3 := moveW (b := s1023) (c := s1017) z251 0x0 0 (by decide +kernel)
 
-theorem z539 : R s765 0xd6b400 4 := moveW z538 0xb562b9360b62dea 6 (by decide +kernel)
-
-theorem z540 : R s765 0xe73800 4 := moveW z538 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
-
-def u541 : Job := ⟨0xffc00, 0xacc00, 0xffffff, 0x0, 0x0, 4, [], [inputWord 0x7c00 0xfff 0x333333 0x0 0x0, inputWord 0xf8000 0xfff000 0xcccccc 0x0 0x0, inputWord 0x8400 0xf00f 0x0 0x0 0x0, inputWord 0x10800 0xf0 0x444444 0x0 0x0, inputWord 0x21000 0xf0000 0x111111 0x0 0x0, inputWord 0x84000 0xf00f00 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z541 : R s765 0xffc00 4 := Restricted.jobWith s765 u541 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah32 : SubRefute 0xe001c 3 := moveW (b := s1023) (c := s1020) z39 0x2117c67093d8458d42 7 (by decide +kernel)
 
-theorem z542 : R s765 0x1f07c00 4 := moveW z541 0x20fc4ef2b46b0a3d6a 7 (by decide +kernel)
-
-theorem z543 : R s765 0x1ff8000 4 := moveW z541 0x8be1174db2545905bf0ebb6ccaae8a 12 (by decide +kernel)
-
-def u544 : Job := ⟨0x7bc0f, 0x28c0f, 0xffffffff, 0x0, 0x0, 4, [], [inputWord 0xf 0xffff 0x0 0x0 0x0, inputWord 0x3c00 0xff0000 0x33333333 0x0 0x0, inputWord 0x78000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x8401 0xf0f000f 0x0 0x0 0x0, inputWord 0x10802 0xf000f0 0x44444444 0x0 0x0, inputWord 0x21004 0xf0000f00 0x11111111 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z544 : R s765 0x7bc0f 4 := Restricted.jobWith s765 u544 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah33 : SubRefute 0x318003 3 := moveW (b := s1023) (c := s1020) z39 0x2b1a302b78540 5 (by decide +kernel)
 
-theorem z545 : R s765 0xf03c0f 4 := moveW z544 0x20fbcad1ac28f5a820 7 (by decide +kernel)
-
-theorem z546 : R s765 0xf7800f 4 := moveW z544 0x8be116c9516416fbb6ccaae8a10020 12 (by decide +kernel)
-
-theorem z547 : R s765 0x6018 3 := moveW z35 0x1a461062 3 (by decide +kernel)
-
-theorem z548 : R s765 0xc0018 3 := moveW z35 0x9ba4461062 4 (by decide +kernel)
-
-theorem z549 : R s765 0x1800018 3 := moveW z35 0xc3ae461062 4 (by decide +kernel)
-
-theorem z550 : R s765 0x5415 3 := moveW z39 0x22e810027818458940 7 (by decide +kernel)
-
-theorem z551 : R s765 0x5816 3 := moveW z39 0x8ba047898458941 6 (by decide +kernel)
-
-theorem z552 : R s765 0x31806 3 := moveW z39 0x20c78941 3 (by decide +kernel)
-
-theorem z553 : R s765 0x39c00 3 := moveW z39 0x0 0 (by decide +kernel)
-
-theorem z554 : R s765 0x94812 3 := moveW z39 0x9c5ee2302a81161 6 (by decide +kernel)
-
-theorem z555 : R s765 0x98013 3 := moveW z39 0x9c58458540 4 (by decide +kernel)
-
-theorem z556 : R s765 0xa5014 3 := moveW z39 0x53e6a73e2e2284a81162 8 (by decide +kernel)
-
-theorem z557 : R s765 0xb0016 3 := moveW z39 0x7c66f0898450961 6 (by decide +kernel)
-
-theorem z558 : R s765 0xb5800 3 := moveW z39 0x9bdca 2 (by decide +kernel)
-
-theorem z559 : R s765 0x318003 3 := moveW z39 0x2b1a302b78540 5 (by decide +kernel)
-
-theorem z560 : R s765 0x318c00 3 := moveW z39 0x2b1a31eb 3 (by decide +kernel)
-
-theorem z561 : R s765 0x501405 3 := moveW z39 0xb468c8316078940 6 (by decide +kernel)
-
-theorem z562 : R s765 0x529400 3 := moveW z39 0x1917c6cc53e0ca296a 7 (by decide +kernel)
-
-theorem z563 : R s765 0x631800 3 := moveW z39 0x2cf832aa 3 (by decide +kernel)
-
-theorem z564 : R s765 0x701c00 3 := moveW z39 0x20fb46b0a3d6a 5 (by decide +kernel)
-
-theorem z565 : R s765 0x738000 3 := moveW z39 0x8be11545905beccaae8a 8 (by decide +kernel)
-
-theorem z566 : R s765 0x1104411 3 := moveW z39 0xc468c7b88c81160 6 (by decide +kernel)
-
-theorem z567 : R s765 0x1188011 3 := moveW z39 0x1ecc468f53e6c2280a81160 9 (by decide +kernel)
-
-theorem z568 : R s765 0x1290012 3 := moveW z39 0x53e2ac458aabe6c2282a81161 10 (by decide +kernel)
-
-theorem z569 : R s765 0x1300013 3 := moveW z39 0x83f11ac28f0058450560 8 (by decide +kernel)
-
-theorem z570 : R s765 0x1398000 3 := moveW z39 0x8be0fc45905beaca2e6a 8 (by decide +kernel)
-
-theorem z571 : R s765 0x1405014 3 := moveW z39 0xc3eca73e2e2284a81162 8 (by decide +kernel)
-
-theorem z572 : R s765 0x1500015 3 := moveW z39 0x83f11b428f0098450960 8 (by decide +kernel)
-
-theorem z573 : R s765 0x1505400 3 := moveW z39 0x22f83f11b428f7296a 7 (by decide +kernel)
-
-theorem z574 : R s765 0x5014 2 := moveW z50 0x8ba0461162 4 (by decide +kernel)
-
-theorem z575 : R s765 0x31800 2 := moveW z50 0x0 0 (by decide +kernel)
-
-theorem z576 : R s765 0x90012 2 := moveW z50 0x27161161 3 (by decide +kernel)
-
-theorem z577 : R s765 0x318000 2 := moveW z50 0xac590a31eb 4 (by decide +kernel)
-
-theorem z578 : R s765 0x501400 2 := moveW z50 0x2d1a416a 3 (by decide +kernel)
-
-theorem z579 : R s765 0x1100011 2 := moveW z50 0xc469061160 4 (by decide +kernel)
-
-def u580 : Job := ⟨0xdec00, 0x8cc00, 0x7fff, 0x0, 0x0, 2, [], [inputWord 0x6c00 0x1ff 0x1249 0x0 0x0, inputWord 0xd8000 0x7e00 0x6db6 0x0 0x0, inputWord 0x8400 0xe07 0x0 0x0 0x0, inputWord 0x10800 0x38 0x2492 0x0 0x0, inputWord 0x84000 0x71c0 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z580 : R s765 0xdec00 2 := Restricted.jobWith s765 u580 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah34 : SubRefute 0x318c00 3 := moveW (b := s1023) (c := s1020) z39 0x2b1a31eb 3 (by decide +kernel)
 
-theorem z581 : R s765 0xef400 2 := moveW z580 0x8ae6e9360b62dea 6 (by decide +kernel)
-
-def u582 : Job := ⟨0x94a409, 0x8409, 0xffff, 0x0, 0x0, 2, [], [inputWord 0x9 0xff 0x0 0x0 0x0, inputWord 0x2400 0xf00 0x1111 0x0 0x0, inputWord 0x48000 0xf000 0x2222 0x0 0x0, inputWord 0x900000 0x0 0xcccc 0x0 0x0, inputWord 0x108401 0xff0f 0x4444 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z582 : R s765 0x94a409 2 := Restricted.jobWith s765 u582 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah35 : SubRefute 0x501405 3 := moveW (b := s1023) (c := s1020) z39 0xb468c8316078940 6 (by decide +kernel)
 
-theorem z583 : R s765 0xa5280a 2 := moveW z582 0xabef2a3e0f5a820 6 (by decide +kernel)
-
-theorem z584 : R s765 0xc6300c 2 := moveW z582 0xb3db253e2fbb68a62840 8 (by decide +kernel)
-
-theorem z585 : R s765 0x1b06c00 2 := moveW z580 0x83f13bcab0a3d6a 6 (by decide +kernel)
-
-theorem z586 : R s765 0x1de8000 2 := moveW z580 0x2537ca0f74db2c416fbbacda2e2a 11 (by decide +kernel)
-
-theorem z587 : R s765 0x1e07800 2 := moveW z580 0x52f0ebb6caaae6e9360a7ad8a 10 (by decide +kernel)
-
-theorem z588 : R s765 0x1ef0000 2 := moveW z580 0x6b94d7ab0fbbacdaae2a 8 (by decide +kernel)
-
-theorem z589 : R s765 0x5ac0b 2 := moveW z284 0x20d9418d5b22b10d43089e1 9 (by decide +kernel)
-
-theorem z590 : R s765 0x6b40d 2 := moveW z284 0x24c50de2 3 (by decide +kernel)
-
-theorem z591 : R s765 0xb02c0b 2 := moveW z284 0x936f2a8e8d6356c12e2350c22005e0 12 (by decide +kernel)
-
-theorem z592 : R s765 0xd6800d 2 := moveW z284 0x24364a22bb6cca0d43009e0 9 (by decide +kernel)
-
-theorem z593 : R s765 0xe0380e 2 := moveW z284 0xbb2d1a8a4c58d4378820 8 (by decide +kernel)
-
-theorem z594 : R s765 0xe7000e 2 := moveW z284 0x4c8b1b11c643b8acdab20350c0278020 13 (by decide +kernel)
-
-def u595 : Job := ⟨0x19ce400, 0x108c400, 0xfffff, 0x0, 0x0, 2, [], [inputWord 0x6400 0xff 0x11111 0x0 0x0, inputWord 0xc8000 0xff00 0x22222 0x0 0x0, inputWord 0x1900000 0xf0000 0xccccc 0x0 0x0, inputWord 0x108400 0xf0f 0x44444 0x0 0x0, inputWord 0x1084000 0xff0f0 0x0 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z595 : R s765 0x19ce400 2 := Restricted.jobWith s765 u595 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah36 : SubRefute 0x529400 3 := moveW (b := s1023) (c := s1020) z39 0x1917c6cc53e0ca296a 7 (by decide +kernel)
 
-theorem z596 : R s765 0x1ad6800 2 := moveW z595 0xabf13bca8f83d6a 6 (by decide +kernel)
-
-theorem z597 : R s765 0x1ce7000 2 := moveW z595 0x2cf74db253e2fc3aeda298a 9 (by decide +kernel)
-
-theorem z598 : R s765 0x1c07 1 := moveW z61 0x13001832627816270540 8 (by decide +kernel)
-
-theorem z599 : R s765 0x2c0b 1 := moveW z60 0x5b48d9adc30900378540 8 (by decide +kernel)
-
-theorem z600 : R s765 0x4c13 1 := moveW z61 0x2472e04985e0 5 (by decide +kernel)
-
-theorem z601 : R s765 0x18c03 1 := moveW z61 0x1619adc078540 5 (by decide +kernel)
-
-theorem z602 : R s765 0x29405 1 := moveW z61 0x9c44e8316078940 6 (by decide +kernel)
-
-theorem z603 : R s765 0x38007 1 := moveW z61 0x9c5c258540 4 (by decide +kernel)
-
-theorem z604 : R s765 0x5280a 1 := moveW z303 0x20d9416d6346c8ac2350de1 9 (by decide +kernel)
-
-theorem z605 : R s765 0x5ac00 1 := moveW z301 0x836501b58d7b22358d42 8 (by decide +kernel)
-
-theorem z606 : R s765 0x6300c 1 := moveW z303 0x9304350de2 4 (by decide +kernel)
-
-theorem z607 : R s765 0x6800d 1 := moveW z60 0x24a647122e1100378940 8 (by decide +kernel)
-
-theorem z608 : R s765 0x6b400 1 := moveW z301 0x9306278d42 4 (by decide +kernel)
-
-theorem z609 : R s765 0x8c411 1 := moveW z61 0x1ee81160 3 (by decide +kernel)
-
-theorem z610 : R s765 0x9cc00 1 := moveW z61 0x0 0 (by decide +kernel)
-
-theorem z611 : R s765 0xa8015 1 := moveW z61 0x22e2384b02a04989e0 7 (by decide +kernel)
-
-theorem z612 : R s765 0xad400 1 := moveW z61 0x22b9ba0b62dea 5 (by decide +kernel)
-
-theorem z613 : R s765 0xd6800 1 := moveW z301 0x98e4d10d8d8322270d62 8 (by decide +kernel)
-
-theorem z614 : R s765 0xe7000 1 := moveW z301 0x18a4c98dc2 4 (by decide +kernel)
-
-theorem z615 : R s765 0x300c03 1 := moveW z61 0xaae900ac0b72e61505e0 8 (by decide +kernel)
-
-theorem z616 : R s765 0x528005 1 := moveW z61 0xb2e909ae2e12c02509e0 8 (by decide +kernel)
-
-theorem z617 : R s765 0x601806 1 := moveW z61 0x2d3ab98e13a0c78941 7 (by decide +kernel)
-
-theorem z618 : R s765 0x630006 1 := moveW z61 0x26eb4d6eaae2e12c22509e1 9 (by decide +kernel)
-
-theorem z619 : R s765 0x700007 1 := moveW z61 0x83ed3ac28f005c250560 8 (by decide +kernel)
-
-theorem z620 : R s765 0x902409 1 := moveW z303 0x24dbca8d1b58d0322350de0 9 (by decide +kernel)
-
-theorem z621 : R s765 0x948009 1 := moveW z303 0x24d64aec8b28d1b00350de0 9 (by decide +kernel)
-
-def u622 : Job := ⟨0x94a400, 0x8400, 0xff, 0x0, 0x0, 1, [], [inputWord 0x2400 0xf 0x11 0x0 0x0, inputWord 0x48000 0xf0 0x22 0x0 0x0, inputWord 0x900000 0x0 0xcc 0x0 0x0, inputWord 0x108400 0xff 0x44 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z622 : R s765 0x94a400 1 := Restricted.jobWith s765 u622 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah37 : SubRefute 0x631800 3 := moveW (b := s1023) (c := s1020) z39 0x2cf832aa 3 (by decide +kernel)
 
-theorem z623 : R s765 0xa5000a 1 := moveW z303 0x22cbc64dab20d1b02350de1 9 (by decide +kernel)
-
-theorem z624 : R s765 0xa52800 1 := moveW z622 0x2afbca8f83d6a 5 (by decide +kernel)
-
-theorem z625 : R s765 0xb02c00 1 := moveW z301 0x24dbcaa36368c10e2258d42 9 (by decide +kernel)
-
-theorem z626 : R s765 0xc0300c 1 := moveW z303 0xbb2d19304350de2 6 (by decide +kernel)
-
-theorem z627 : R s765 0xc63000 1 := moveW z622 0x2cf6c94f8beeda298a 7 (by decide +kernel)
-
-theorem z628 : R s765 0xd68000 1 := moveW z301 0x24364a22bb6cca0de2 7 (by decide +kernel)
-
-theorem z629 : R s765 0xe0000e 1 := moveW z60 0x264bcec4ab84400de250020 9 (by decide +kernel)
-
-theorem z630 : R s765 0xe03800 1 := moveW z301 0xbb2d193062a8d62 6 (by decide +kernel)
-
-theorem z631 : R s765 0xe70000 1 := moveW z301 0x131a21c642bb6cca8e02 8 (by decide +kernel)
-
-theorem z632 : R s765 0x118c400 1 := moveW z61 0x82f109b94ea2dea 6 (by decide +kernel)
-
-theorem z633 : R s765 0x1204812 1 := moveW z61 0x313ab88e7b82a81161 7 (by decide +kernel)
-
-theorem z634 : R s765 0x1294800 1 := moveW z61 0x9b973c2d4e7aeaa 6 (by decide +kernel)
-
-theorem z635 : R s765 0x1304c00 1 := moveW z61 0x20fc4eb0a3d6a 5 (by decide +kernel)
-
-theorem z636 : R s765 0x14a0014 1 := moveW z61 0x74df353b0ab3e2e2284a81162 10 (by decide +kernel)
-
-theorem z637 : R s765 0x14a5000 1 := moveW z61 0x26e54deec2acf5ba0a8ad8a 9 (by decide +kernel)
-
-theorem z638 : R s765 0x15a8000 1 := moveW z61 0x7ce0f74f105becea2e2a 8 (by decide +kernel)
-
-theorem z639 : R s765 0x1600016 1 := moveW z61 0x30bb3aaa2384b0aa04989e1 9 (by decide +kernel)
-
-theorem z640 : R s765 0x1605800 1 := moveW z61 0x52f0eb2aab9ba0a7ad8a 8 (by decide +kernel)
-
-theorem z641 : R s765 0x16b0000 1 := moveW z61 0x539eac3eceaae2a 6 (by decide +kernel)
-
-theorem z642 : R s765 0x1906400 1 := moveW z301 0x68e4dc4ae310d8da322270d42 10 (by decide +kernel)
-
-theorem z643 : R s765 0x19c8000 1 := moveW z301 0x10d92c0a22bb68c98de2 8 (by decide +kernel)
-
-theorem z644 : R s765 0x1ad0000 1 := moveW z301 0x1828b1a2c4642bb6ac98e02 9 (by decide +kernel)
-
-theorem z645 : R s765 0x1c07000 1 := moveW z301 0x60a22c32f118a4cb0dc2 8 (by decide +kernel)
-
-def u646 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79a69a69a69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659249249249249249249249249249238e38e38e38a28a28a2861861861, 10, [(0xffc1f, 9), (0x1f07c1f, 9), (0x1ff801f, 9), (0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xf781e, 8), (0x1bd801b, 8), (0x1d0741d, 8), (0x1fffc00, 8), (0xf7bc0f, 8), (0x17bdc17, 8), (0xdec1b, 7), (0xef41d, 7), (0xf7bc00, 7), (0x1b06c1b, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0x6c1b, 6), (0xe801d, 6), (0x1e0001e, 6), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0xb5ac0b, 6), (0xd6b40d, 6), (0xe7380e, 6), (0x1bdec00, 6), (0x1def400, 6), (0x1ef7800, 6), (0x6419, 5), (0x681a, 5), (0xc8019, 5), (0xe001c, 5), (0x1a0001a, 5), (0x1c0001c, 5), (0xb5ac00, 5), (0xd6b400, 5), (0xe73800, 5), (0xffc00, 5), (0x1f07c00, 5), (0x1ff8000, 5), (0x7bc0f, 5), (0xf03c0f, 5), (0xf7800f, 5), (0x6018, 4), (0xc0018, 4), (0x1800018, 4), (0x5415, 4), (0x5816, 4), (0x31806, 4), (0x39c00, 4), (0x94812, 4), (0x98013, 4), (0xa5014, 4), (0xb0016, 4), (0xb5800, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1405014, 4), (0x1500015, 4), (0x1505400, 4), (0x5014, 3), (0x31800, 3), (0x90012, 3), (0x318000, 3), (0x501400, 3), (0x1100011, 3), (0xdec00, 3), (0xef400, 3), (0x94a409, 3), (0xa5280a, 3), (0xc6300c, 3), (0x1b06c00, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x5ac0b, 3), (0x6b40d, 3), (0xb02c0b, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x19ce400, 3), (0x1ad6800, 3), (0x1ce7000, 3), (0x1c07, 2), (0x2c0b, 2), (0x4c13, 2), (0x18c03, 2), (0x29405, 2), (0x38007, 2), (0x5280a, 2), (0x5ac00, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0x8c411, 2), (0x9cc00, 2), (0xa8015, 2), (0xad400, 2), (0xd6800, 2), (0xe7000, 2), (0x300c03, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x902409, 2), (0x948009, 2), (0x94a400, 2), (0xa5000a, 2), (0xa52800, 2), (0xb02c00, 2), (0xc0300c, 2), (0xc63000, 2), (0xd68000, 2), (0xe0000e, 2), (0xe03800, 2), (0xe70000, 2), (0x118c400, 2), (0x1204812, 2), (0x1294800, 2), (0x1304c00, 2), (0x14a0014, 2), (0x14a5000, 2), (0x15a8000, 2), (0x1600016, 2), (0x1605800, 2), (0x16b0000, 2), (0x1906400, 2), (0x19c8000, 2), (0x1ad0000, 2), (0x1c07000, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x41041041001040041001041001040041001000000000001041001001000040000000000041040000000001041040000041001040040040001000000041041001001000000040000000000000041041041000000000041040000000000000040000000000000001000000040000000000000 0x0, inputWord 0x7c00 0x1fffff0000000 0x60c183060c183060c18306 0x1040040041001000000040041000000040040041001000000040000040000040000000000001001000001001000000000040041000001001041040040000000040040040000000041001000040000000041041000000000000001040001000000041001001000000000000040000001000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x40001001040000040040001040001040000001040040040000000000000000000001041000000040040000040040000000041000001041040040001001000040000000000000041040040040001000000041000041000000000040001040000000040040040040000000001000000000040 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x1041041041041041041041041000000000001040000000000041000001041000000000000000000000001041041041041001040001000040000000041041000000000000000000001041001040000000041000000001000000001 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x41000041040041001040041040041001040000001040001040000000001001000000000041001040000001040001040000000001041000040001000000040000001041001001040041040000000001000041040040040001000041000000001041040001040000000000000001040000000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x40041000001041000001000001041000001041000001001001040041041000001000000040040001001000001001001040041000001041040000041000001040000001000000001041040000000000040040041001001000040040041040001000001000001000040000001000001000000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x1041000000000041041000000000041041041000000040040001040000041000041040001040000040040000040041001040041000000001041041000000001040000041000000041040000000000001001001041000040001001041001000040000040000040001000000040000040000 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x41041041041041041041041040000000001041041041040041000001041041040000001041000001040040000000000000041041041040000000041000000001041000001041000000000000001041000000000040000000000000001000001000000000000000 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem x646_0 : (u646.roots.take 1).all (Restricted.closeWith u646 []) = true := by decide +kernel
+theorem ah38 : SubRefute 0x701c00 3 := moveW (b := s1023) (c := s1020) z39 0x20fb46b0a3d6a 5 (by decide +kernel)
+
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem x646_1 : ((u646.roots.drop 1).take 1).all (Restricted.closeWith u646 []) = true := by decide +kernel
+theorem ah39 : SubRefute 0x738000 3 := moveW (b := s1023) (c := s1020) z39 0x8be11545905beccaae8a 8 (by decide +kernel)
+
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem x646_2 : ((u646.roots.drop 2).take 1).all (Restricted.closeWith u646 []) = true := by decide +kernel
+theorem ah40 : SubRefute 0x1104411 3 := moveW (b := s1023) (c := s1020) z39 0xc468c7b88c81160 6 (by decide +kernel)
+
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem x646_3 : ((u646.roots.drop 3).take 1).all (Restricted.closeWith u646 []) = true := by decide +kernel
+theorem ah41 : SubRefute 0x1188011 3 := moveW (b := s1023) (c := s1020) z39 0x1ecc468f53e6c2280a81160 9 (by decide +kernel)
+
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem x646_4 : (u646.roots.drop 4).all (Restricted.closeWith u646 []) = true := by decide +kernel
+theorem ah42 : SubRefute 0x1290012 3 := moveW (b := s1023) (c := s1020) z39 0x53e2ac458aabe6c2282a81161 10 (by decide +kernel)
+
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z646 : R s765 0x1fffc1f 10 := Restricted.jobWith s765 u646 [] (by decide +kernel) (bc z494 (bc z495 (bc z496 (bc z497 (bc z498 (bc z499 (bc z500 (bc z501 (bc z502 (bc z503 (bc z504 (bc z505 (bc z506 (bc z507 (bc z508 (bc z509 (bc z510 (bc z511 (bc z512 (bc z513 (bc z514 (bc z515 (bc z516 (bc z517 (bc z518 (bc z519 (bc z520 (bc z521 (bc z522 (bc z523 (bc z524 (bc z525 (bc z526 (bc z527 (bc z528 (bc z529 (bc z530 (bc z531 (bc z532 (bc z533 (bc z534 (bc z535 (bc z536 (bc z537 (bc z538 (bc z539 (bc z540 (bc z541 (bc z542 (bc z543 (bc z544 (bc z545 (bc z546 (bc z547 (bc z548 (bc z549 (bc z550 (bc z551 (bc z552 (bc z553 (bc z554 (bc z555 (bc z556 (bc z557 (bc z558 (bc z559 (bc z560 (bc z561 (bc z562 (bc z563 (bc z564 (bc z565 (bc z566 (bc z567 (bc z568 (bc z569 (bc z570 (bc z571 (bc z572 (bc z573 (bc z574 (bc z575 (bc z576 (bc z577 (bc z578 (bc z579 (bc z580 (bc z581 (bc z582 (bc z583 (bc z584 (bc z585 (bc z586 (bc z587 (bc z588 (bc z589 (bc z590 (bc z591 (bc z592 (bc z593 (bc z594 (bc z595 (bc z596 (bc z597 (bc z598 (bc z599 (bc z600 (bc z601 (bc z602 (bc z603 (bc z604 (bc z605 (bc z606 (bc z607 (bc z608 (bc z609 (bc z610 (bc z611 (bc z612 (bc z613 (bc z614 (bc z615 (bc z616 (bc z617 (bc z618 (bc z619 (bc z620 (bc z621 (bc z622 (bc z623 (bc z624 (bc z625 (bc z626 (bc z627 (bc z628 (bc z629 (bc z630 (bc z631 (bc z632 (bc z633 (bc z634 (bc z635 (bc z636 (bc z637 (bc z638 (bc z639 (bc z640 (bc z641 (bc z642 (bc z643 (bc z644 (bc z645 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (all_first u646.roots (Restricted.closeWith u646 []) 1 x646_0 (all_next u646.roots (Restricted.closeWith u646 []) 1 1 x646_1 (all_next u646.roots (Restricted.closeWith u646 []) 2 1 x646_2 (all_next u646.roots (Restricted.closeWith u646 []) 3 1 x646_3 x646_4))))
+theorem ah43 : SubRefute 0x1300013 3 := moveW (b := s1023) (c := s1020) z39 0x83f11ac28f0058450560 8 (by decide +kernel)
 
-def u647 : Job := ⟨0xf781e, 0xa480e, 0x7ffffffff, 0x0, 0x0, 8, [], [inputWord 0x1e 0x7fff 0x42108421 0x0 0x0, inputWord 0x7800 0x1ff8000 0x18c6318c6 0x0 0x0, inputWord 0xf0000 0x7fe000000 0x6318c6318 0x0 0x0, inputWord 0x10802 0xf801f 0x210842108 0x0 0x0, inputWord 0x21004 0x3e0003e0 0x84210842 0x0 0x0, inputWord 0x42008 0x7c00 0x5294a5294 0x0 0x0]⟩
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-theorem z647 : R s509 0xf781e 8 := Restricted.jobWith s509 u647 [] (by decide +kernel) bn bn (by decide +kernel)
-
-def u648 : Job := ⟨0xffc1f, 0xacc0f, 0x3ffffffffffff, 0x20, 0x20, 9, [(0xf781e, 9)], [inputWord 0x1f 0xfffff 0x210842108421 0x0 0x0, inputWord 0x7c00 0x7fff00000 0xc6318c6318c6 0x0 0x0, inputWord 0xf8000 0x3fff800000000 0x318c6318c6318 0x0 0x0, inputWord 0x8401 0xf801f0001f 0x0 0x1 0x0, inputWord 0x10802 0x3e0003e0 0x1084210842108 0x0 0x0, inputWord 0x21004 0x1f0000007c00 0x421084210842 0x0 0x0, inputWord 0x42008 0xf8000 0x294a5294a5294 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z648 : R s509 0xffc1f 9 := Restricted.jobWith s509 u648 [] (by decide +kernel) (bc z647 bn) bn (by decide +kernel)
+theorem ah44 : SubRefute 0x1398000 3 := moveW (b := s1023) (c := s1020) z39 0x8be0fc45905beaca2e6a 8 (by decide +kernel)
 
-theorem z649 : R s509 0x1f07c1f 9 := moveW z648 0x83f13bcad1ac28f5a820 8 (by decide +kernel)
-
-theorem z650 : R s509 0x1ff801f 9 := moveW z648 0x8be1174db2545905bf0ebb6ccaae8a10020 14 (by decide +kernel)
-
-theorem z651 : R s509 0x17bdc17 9 := moveW z74 0xac68c7af02985c0 6 (by decide +kernel)
-
-theorem z652 : R s509 0x1bd801b 8 := moveW z647 0x94e3274db2c4590bbaada31eb10020 12 (by decide +kernel)
-
-def u653 : Job := ⟨0x1bdec1b, 0x128cc0b, 0xfffffffffffffff, 0x20, 0x20, 9, [(0x1bd801b, 9)], [inputWord 0x1b 0x3ffff 0x41041041041041 0x0 0x0, inputWord 0x6c00 0xffffc0000 0x82082082082082 0x1 0x0, inputWord 0xd8000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0x1b00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f000fc003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f00003f000fc0 0x104104104104104 0x0 0x0, inputWord 0x842008 0x3f000 0xaaaaaaaaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z653 : R s509 0x1bdec1b 9 := Restricted.jobWith s509 u653 [] (by decide +kernel) (bc z652 bn) bn (by decide +kernel)
+theorem ah45 : SubRefute 0x1405014 3 := moveW (b := s1023) (c := s1020) z39 0xc3eca73e2e2284a81162 8 (by decide +kernel)
 
-theorem z654 : R s509 0x1def41d 9 := moveW z653 0xb562b9ba4d82d8b7a841 8 (by decide +kernel)
-
-theorem z655 : R s509 0x1ef781e 9 := moveW z653 0x52ecac3aedaae8a8ae6e9360a7ad8a00440 14 (by decide +kernel)
-
-theorem z656 : R s509 0x1d0741d 8 := moveW z647 0xc4ef2b46905a820 6 (by decide +kernel)
-
-def u657 : Job := ⟨0xdec1b, 0x8cc0b, 0xffffffff, 0x0, 0x0, 7, [], [inputWord 0x1b 0xfff 0x11111111 0x0 0x0, inputWord 0x6c00 0xfff000 0x22222222 0x0 0x0, inputWord 0xd8000 0xff000000 0xcccccccc 0x0 0x0, inputWord 0x8401 0xf00f00f 0x0 0x0 0x0, inputWord 0x10802 0xf00f0 0x44444444 0x0 0x0, inputWord 0x42008 0xf00 0xaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z657 : R s509 0xdec1b 7 := Restricted.jobWith s509 u657 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah46 : SubRefute 0x1500015 3 := moveW (b := s1023) (c := s1020) z39 0x83f11b428f0098450960 8 (by decide +kernel)
 
-theorem z658 : R s509 0xef41d 7 := moveW z657 0x22b9ba4d82d8b7a841 7 (by decide +kernel)
-
-theorem z659 : R s509 0x1b06c1b 7 := moveW z657 0x20fc4ef2ac28f5a820 7 (by decide +kernel)
-
-theorem z660 : R s509 0x1de801d 7 := moveW z657 0x2537ca0f74db2c416fbbacda2e2a10020 13 (by decide +kernel)
-
-theorem z661 : R s509 0x1e0781e 7 := moveW z657 0x52f0ebb6caaae6e9360a7ad8a00440 12 (by decide +kernel)
-
-theorem z662 : R s509 0x1ef001e 7 := moveW z657 0x1ae535eac3eeeb36ab8a840 9 (by decide +kernel)
-
-def u663 : Job := ⟨0xf7bc0f, 0x628c0f, 0xfffffffffffffff, 0x0, 0x0, 7, [], [inputWord 0xf 0xffffff 0x0 0x0 0x0, inputWord 0x3c00 0xfff000000 0xc30c30c30c30c3 0x0 0x0, inputWord 0x78000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f03f00003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f000fc0000fc0 0x104104104104104 0x0 0x0, inputWord 0x421004 0xfc0fc000003f000 0x41041041041041 0x0 0x0, inputWord 0x842008 0xfc0000 0xaaaaaaaaaaaaaaa 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z663 : R s509 0xf7bc0f 7 := Restricted.jobWith s509 u663 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah47 : SubRefute 0x1505400 3 := moveW (b := s1023) (c := s1020) z39 0x22f83f11b428f7296a 7 (by decide +kernel)
 
-theorem z664 : R s509 0xd681a 6 := moveW z90 0x20d98dc1 3 (by decide +kernel)
-
-theorem z665 : R s509 0xe701c 6 := moveW z90 0x1708c06192dab62e6370441 9 (by decide +kernel)
-
-theorem z666 : R s509 0x1906419 6 := moveW z90 0xc0ef2a360d5aa63005c0 8 (by decide +kernel)
-
-theorem z667 : R s509 0x19c8019 6 := moveW z90 0x90c2384b10b868d7ae63005c0 10 (by decide +kernel)
-
-theorem z668 : R s509 0x1ad001a 6 := moveW z90 0x6c301bb6ab98dc1 6 (by decide +kernel)
-
-theorem z669 : R s509 0x1c0701c 6 := moveW z90 0x170c06ebb406192dab62e6370441 11 (by decide +kernel)
-
-def u670 : Job := ⟨0x7c1f, 0x4c0f, 0x1fffff, 0x0, 0x0, 6, [], [inputWord 0x1f 0xfff 0x49249 0x0 0x0, inputWord 0x7c00 0x1ff000 0x1b6db6 0x0 0x0, inputWord 0x401 0x7007 0x0 0x0 0x0, inputWord 0x802 0x38038 0x0 0x0 0x0, inputWord 0x1004 0x1c0 0x92492 0x0 0x0, inputWord 0x2008 0xe00 0x124924 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z670 : R s509 0x7c1f 6 := Restricted.jobWith s509 u670 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah48 : SubRefute 0x1806018 3 := moveW (b := s1023) (c := s1017) z251 0xc0ef20ba0198da1 6 (by decide +kernel)
 
-theorem z671 : R s509 0xf801f 6 := moveW z670 0x18b9ba4d8b20b7a841 7 (by decide +kernel)
-
-theorem z672 : R s509 0x1f0001f 6 := moveW z670 0x14b62b0ebb6ccaae8a00440 9 (by decide +kernel)
-
-theorem z673 : R s509 0xbdc17 6 := moveW z5 0x6444cac68c7af02985c0 8 (by decide +kernel)
-
-theorem z674 : R s509 0xf7bc00 6 := moveW z99 0x0 0 (by decide +kernel)
-
-theorem z675 : R s509 0x139cc13 6 := moveW z4 0x88982c46ac7ae82985c0 8 (by decide +kernel)
-
-theorem z676 : R s509 0x15ad415 6 := moveW z4 0x608027c70c53c20832ca5aa62a05c0 12 (by decide +kernel)
-
-theorem z677 : R s509 0x16b5816 6 := moveW z4 0x78140c3e0cb2a62706a0 8 (by decide +kernel)
-
-theorem z678 : R s509 0x1705c17 6 := moveW z5 0xa8575b059012c01a314b7ab0270660 12 (by decide +kernel)
-
-theorem z679 : R s509 0x17b8017 6 := moveW z5 0x52e90b2a2b129c2c0660 8 (by decide +kernel)
-
-theorem z680 : R s509 0x5c17 5 := moveW z10 0x5b04b0ae8c7af02985c0 8 (by decide +kernel)
-
-theorem z681 : R s509 0x6c1b 5 := moveW z10 0x5b46b0ae8d7af03985c0 8 (by decide +kernel)
-
-def u682 : Job := ⟨0x741d, 0x440d, 0x7fff, 0x0, 0x0, 5, [], [inputWord 0x1d 0x1ff 0x1249 0x0 0x0, inputWord 0x7400 0x7e00 0x6db6 0x0 0x0, inputWord 0x401 0xe07 0x0 0x0 0x0, inputWord 0x1004 0x38 0x2492 0x0 0x0, inputWord 0x2008 0x1c0 0x4924 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z682 : R s509 0x741d 5 := Restricted.jobWith s509 u682 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah49 : SubRefute 0x18c0018 3 := moveW (b := s1023) (c := s1017) z251 0x90c2384b1098ee1 6 (by decide +kernel)
 
-theorem z683 : R s509 0x781e 5 := moveW z682 0x5a820 2 (by decide +kernel)
-
-theorem z684 : R s509 0xb8017 5 := moveW z10 0x7c69053c400aa62c05c0 8 (by decide +kernel)
-
-theorem z685 : R s509 0xd801b 5 := moveW z682 0x26e9360c7a841 5 (by decide +kernel)
-
-theorem z686 : R s509 0xe801d 5 := moveW z10 0x8c811a49f153c6012b03989c0 10 (by decide +kernel)
-
-theorem z687 : R s509 0xf001e 5 := moveW z682 0x18a9ba4d8b20a10020 7 (by decide +kernel)
-
-theorem z688 : R s509 0x1700017 5 := moveW z10 0x53ecaabc4a0aa6270700 8 (by decide +kernel)
-
-theorem z689 : R s509 0x1b0001b 5 := moveW z682 0x18ac3aedab28a00440 7 (by decide +kernel)
-
-theorem z690 : R s509 0x1d0001d 5 := moveW z682 0x62b0ebb6cca2840 6 (by decide +kernel)
-
-theorem z691 : R s509 0x1e0001e 5 := moveW z10 0x53ef4b2aaf1804ac0e6270020 10 (by decide +kernel)
-
-theorem z692 : R s509 0x9cc13 5 := moveW z13 0x1eb985c0 3 (by decide +kernel)
-
-theorem z693 : R s509 0xad415 5 := moveW z13 0x22f53c208298a5aa61105c0 9 (by decide +kernel)
-
-theorem z694 : R s509 0xb5816 5 := moveW z15 0x20c989c1 3 (by decide +kernel)
-
-theorem z695 : R s509 0x739c00 5 := moveW z16 0x0 0 (by decide +kernel)
-
-theorem z696 : R s509 0x1304c13 5 := moveW z13 0x20bc06b0a2c0152dea70660 9 (by decide +kernel)
-
-theorem z697 : R s509 0x1398013 5 := moveW z15 0x88b11a8a8c7ac02985c0 8 (by decide +kernel)
-
-theorem z698 : R s509 0x1505415 5 := moveW z15 0xc0ad1a320c5aa62005c0 8 (by decide +kernel)
-
-theorem z699 : R s509 0x15a8015 5 := moveW z13 0x16182f10b068b8a9c110660 9 (by decide +kernel)
-
-theorem z700 : R s509 0x1605816 5 := moveW z13 0x14fc02caabe0a62a6070440 9 (by decide +kernel)
-
-theorem z701 : R s509 0x16b0016 5 := moveW z13 0x501ea5ab0fb02ab8a9c098440 10 (by decide +kernel)
-
-theorem z702 : R s509 0xb5ac0b 5 := moveW z393 0x8d2146c9f16416fbb54cb2eaa10020 12 (by decide +kernel)
-
-theorem z703 : R s509 0xd6b40d 5 := moveW z393 0x214bcad17c2af5a820 7 (by decide +kernel)
-
-theorem z704 : R s509 0xe7380e 5 := moveW z393 0x0 0 (by decide +kernel)
-
-theorem z705 : R s509 0x5415 4 := moveW z25 0x14c8304a5aa62005c0 7 (by decide +kernel)
-
-theorem z706 : R s509 0x5816 4 := moveW z25 0x1320c989c1 4 (by decide +kernel)
-
-theorem z707 : R s509 0x6419 4 := moveW z25 0x14d8346a5aa63005c0 7 (by decide +kernel)
-
-theorem z708 : R s509 0x681a 4 := moveW z25 0x1b60d98dc1 4 (by decide +kernel)
-
-theorem z709 : R s509 0x701c 4 := moveW z112 0x13062931ac98dc2 6 (by decide +kernel)
-
-theorem z710 : R s509 0x94812 4 := moveW z23 0x1829b1428296270020 7 (by decide +kernel)
-
-theorem z711 : R s509 0x98013 4 := moveW z25 0x7ac0b985c0 4 (by decide +kernel)
-
-theorem z712 : R s509 0xa5014 4 := moveW z23 0x5026a70a20 4 (by decide +kernel)
-
-theorem z713 : R s509 0xb0016 4 := moveW z25 0x8ac4b70a61 4 (by decide +kernel)
-
-theorem z714 : R s509 0xc8019 4 := moveW z25 0x250585e11ae63005c0 7 (by decide +kernel)
-
-theorem z715 : R s509 0xd001a 4 := moveW z112 0x8342d98dc1 4 (by decide +kernel)
-
-theorem z716 : R s509 0xe001c 4 := moveW z25 0x161942211ae6370441 7 (by decide +kernel)
-
-theorem z717 : R s509 0x1104411 4 := moveW z23 0x60b0ca09c0 4 (by decide +kernel)
-
-theorem z718 : R s509 0x1188011 4 := moveW z23 0x250b00a326a789c0 7 (by decide +kernel)
-
-theorem z719 : R s509 0x1290012 4 := moveW z23 0x12982c02ac9aa0270020 8 (by decide +kernel)
-
-theorem z720 : R s509 0x1300013 4 := moveW z25 0x58601c2eb0a040b70660 8 (by decide +kernel)
-
-theorem z721 : R s509 0x1405014 4 := moveW z23 0x5030a70ac0 4 (by decide +kernel)
-
-theorem z722 : R s509 0x1500015 4 := moveW z25 0x82f01b428b12dc200660 8 (by decide +kernel)
-
-theorem z723 : R s509 0x1900019 4 := moveW z112 0xc0ef2a340d98dc0 6 (by decide +kernel)
-
-theorem z724 : R s509 0x1a0001a 4 := moveW z25 0x161c2ef0a846b98dc1 7 (by decide +kernel)
-
-theorem z725 : R s509 0x1c0001c 4 := moveW z25 0x5870bbc2c11ae6370441 8 (by decide +kernel)
-
-theorem z726 : R s509 0xf7800 4 := moveW z410 0x9bdca 2 (by decide +kernel)
-
-theorem z727 : R s509 0x1bd8000 4 := moveW z410 0x8be0f6cb116416fbb6aca2e6a 10 (by decide +kernel)
-
-theorem z728 : R s509 0x1d07400 4 := moveW z410 0x24f8be0fc4af1b428f7296a 9 (by decide +kernel)
-
-theorem z729 : R s509 0xb5ac00 4 := moveW z121 0x0 0 (by decide +kernel)
-
-theorem z730 : R s509 0xd6b400 4 := moveW z121 0xb562b9360b62dea 6 (by decide +kernel)
-
-theorem z731 : R s509 0xe73800 4 := moveW z121 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
-
-theorem z732 : R s509 0x7bc0f 4 := moveW z242 0x5b14cbb6aaa32cb9360c7ae2a00440 12 (by decide +kernel)
-
-theorem z733 : R s509 0xf03c0f 4 := moveW z242 0x2d55b24d8322b7a841 7 (by decide +kernel)
-
-theorem z734 : R s509 0xf7800f 4 := moveW z242 0x0 0 (by decide +kernel)
-
-theorem z735 : R s509 0x5014 3 := moveW z35 0x1c2 1 (by decide +kernel)
-
-theorem z736 : R s509 0x6018 3 := moveW z35 0x1ac70862 3 (by decide +kernel)
-
-theorem z737 : R s509 0x90012 3 := moveW z35 0x98a0c089c1 4 (by decide +kernel)
-
-theorem z738 : R s509 0xc0018 3 := moveW z35 0x98a4c70862 4 (by decide +kernel)
-
-theorem z739 : R s509 0x1100011 3 := moveW z35 0xc0a8c009c0 4 (by decide +kernel)
-
-theorem z740 : R s509 0x1800018 3 := moveW z35 0xc0aec70862 4 (by decide +kernel)
-
-theorem z741 : R s509 0x31806 3 := moveW z39 0x20c78941 3 (by decide +kernel)
-
-theorem z742 : R s509 0x39c00 3 := moveW z39 0x0 0 (by decide +kernel)
-
-theorem z743 : R s509 0xb5800 3 := moveW z38 0x20c989c1 3 (by decide +kernel)
-
-theorem z744 : R s509 0x318003 3 := moveW z39 0x2b1a302b78540 5 (by decide +kernel)
-
-theorem z745 : R s509 0x318c00 3 := moveW z39 0x2b1a31eb 3 (by decide +kernel)
-
-theorem z746 : R s509 0x501405 3 := moveW z39 0xb468c8316078940 6 (by decide +kernel)
-
-theorem z747 : R s509 0x529400 3 := moveW z39 0x1917c6cc53e0ca296a 7 (by decide +kernel)
-
-theorem z748 : R s509 0x631800 3 := moveW z39 0x2cf832aa 3 (by decide +kernel)
-
-theorem z749 : R s509 0x701c00 3 := moveW z39 0x20fb46b0a3d6a 5 (by decide +kernel)
-
-theorem z750 : R s509 0x738000 3 := moveW z39 0x8be11545905beccaae8a 8 (by decide +kernel)
-
-theorem z751 : R s509 0x1398000 3 := moveW z38 0x22260822c4561ab28b989e1 9 (by decide +kernel)
-
-theorem z752 : R s509 0x1505400 3 := moveW z38 0x88982c46cc08a0ca056170941 10 (by decide +kernel)
-
-theorem z753 : R s509 0x31800 2 := moveW z50 0x0 0 (by decide +kernel)
-
-theorem z754 : R s509 0x318000 2 := moveW z50 0xac590a31eb 4 (by decide +kernel)
-
-theorem z755 : R s509 0x501400 2 := moveW z50 0x2d1a416a 3 (by decide +kernel)
-
-theorem z756 : R s509 0xd6800 2 := moveW z141 0x20d98dc1 3 (by decide +kernel)
-
-theorem z757 : R s509 0xe7000 2 := moveW z141 0x2019c2416862b70d81 7 (by decide +kernel)
-
-theorem z758 : R s509 0x1906400 2 := moveW z141 0x90da3c4aed08e0da056170d41 10 (by decide +kernel)
-
-theorem z759 : R s509 0x19c8000 2 := moveW z141 0x90da308e12c4161bb68b98de1 10 (by decide +kernel)
-
-theorem z760 : R s509 0x1ad0000 2 := moveW z141 0x80561185b0c36eba8e61 8 (by decide +kernel)
-
-theorem z761 : R s509 0x1c07000 2 := moveW z141 0x301bc241686cb70d81 7 (by decide +kernel)
-
-theorem z762 : R s509 0x94a409 2 := moveW z465 0x852f27c2af5a820 6 (by decide +kernel)
-
-theorem z763 : R s509 0xa5280a 2 := moveW z465 0x0 0 (by decide +kernel)
-
-theorem z764 : R s509 0xc6300c 2 := moveW z465 0xb562b9360b62c41 6 (by decide +kernel)
-
-theorem z765 : R s509 0x5ac0b 2 := moveW z285 0x6c170bb690b2e4d7ae2a00440 10 (by decide +kernel)
-
-theorem z766 : R s509 0x6b40d 2 := moveW z285 0x5322fbb68cb2840 6 (by decide +kernel)
-
-theorem z767 : R s509 0xb02c0b 2 := moveW z285 0x2d59362b7a841 5 (by decide +kernel)
-
-theorem z768 : R s509 0xd6800d 2 := moveW z285 0x0 0 (by decide +kernel)
-
-theorem z769 : R s509 0xe0380e 2 := moveW z285 0x2b16c9915beeda32cb10020 9 (by decide +kernel)
-
-theorem z770 : R s509 0xe7000e 2 := moveW z285 0xabef2b468f83c20 6 (by decide +kernel)
-
-theorem z771 : R s509 0x94800 1 := moveW z53 0x18200a6c5020a70960 7 (by decide +kernel)
-
-theorem z772 : R s509 0xa5000 1 := moveW z53 0x1401026a889c0 5 (by decide +kernel)
-
-theorem z773 : R s509 0x1104400 1 := moveW z53 0x60b0ca09c0 4 (by decide +kernel)
-
-theorem z774 : R s509 0x1188000 1 := moveW z53 0x18200940c328a989e0 7 (by decide +kernel)
-
-theorem z775 : R s509 0x1290000 1 := moveW z53 0x180c32aa98a00 5 (by decide +kernel)
-
-theorem z776 : R s509 0x1405000 1 := moveW z53 0x1401030ab09c0 5 (by decide +kernel)
-
-theorem z777 : R s509 0x1c07 1 := moveW z61 0x13001832627816270540 8 (by decide +kernel)
-
-theorem z778 : R s509 0x2c0b 1 := moveW z61 0x1b401836637816370540 8 (by decide +kernel)
-
-theorem z779 : R s509 0x4c13 1 := moveW z60 0xadeb985c0 4 (by decide +kernel)
-
-theorem z780 : R s509 0x18c03 1 := moveW z61 0x1619adc078540 5 (by decide +kernel)
-
-theorem z781 : R s509 0x29405 1 := moveW z61 0x9c44e8316078940 6 (by decide +kernel)
-
-theorem z782 : R s509 0x38007 1 := moveW z61 0x9c5c258540 4 (by decide +kernel)
-
-theorem z783 : R s509 0x5280a 1 := moveW z167 0x20d78d41 3 (by decide +kernel)
-
-theorem z784 : R s509 0x5ac00 1 := moveW z167 0x0 0 (by decide +kernel)
-
-theorem z785 : R s509 0x6300c 1 := moveW z167 0x5c23062e4c6b06b78d42 8 (by decide +kernel)
-
-theorem z786 : R s509 0x6800d 1 := moveW z61 0x2129c23010d6370940 7 (by decide +kernel)
-
-theorem z787 : R s509 0x6b400 1 := moveW z167 0x22b9360b62dea 5 (by decide +kernel)
-
-theorem z788 : R s509 0x8c411 1 := moveW z59 0x5866b785c0 4 (by decide +kernel)
-
-theorem z789 : R s509 0xa8015 1 := moveW z60 0x7814f8804a989c0 6 (by decide +kernel)
-
-theorem z790 : R s509 0x300c03 1 := moveW z61 0xaae900ac0b72e61505e0 8 (by decide +kernel)
-
-theorem z791 : R s509 0x528005 1 := moveW z61 0xb2e909ae2e12c02509e0 8 (by decide +kernel)
-
-theorem z792 : R s509 0x601806 1 := moveW z61 0x2d3ab98e13a0c78941 7 (by decide +kernel)
-
-theorem z793 : R s509 0x630006 1 := moveW z61 0x26eb4d6eaae2e12c22509e1 9 (by decide +kernel)
-
-theorem z794 : R s509 0x700007 1 := moveW z61 0x83ed3ac28f005c250560 8 (by decide +kernel)
-
-theorem z795 : R s509 0x902409 1 := moveW z167 0xbca8d8356078d40 6 (by decide +kernel)
-
-theorem z796 : R s509 0x948009 1 := moveW z167 0x84af0a346b78d40 6 (by decide +kernel)
-
-def u797 : Job := ⟨0x94a400, 0x8400, 0xff, 0x0, 0x0, 1, [], [inputWord 0x2400 0xf 0x11 0x0 0x0, inputWord 0x48000 0xf0 0x22 0x0 0x0, inputWord 0x900000 0x0 0xcc 0x0 0x0, inputWord 0x108400 0xff 0x44 0x0 0x0, inputWord 0x842000 0x0 0xbb 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z797 : R s509 0x94a400 1 := Restricted.jobWith s509 u797 [] (by decide +kernel) bn bn (by decide +kernel)
+theorem ah50 : SubRefute 0x1900019 3 := moveW (b := s1023) (c := s1017) z251 0xc4ef2a4020 4 (by decide +kernel)
 
-theorem z798 : R s509 0xa5000a 1 := moveW z167 0x1706c2ebab46b78d41 7 (by decide +kernel)
-
-theorem z799 : R s509 0xa52800 1 := moveW z797 0x2afbca8f83d6a 5 (by decide +kernel)
-
-theorem z800 : R s509 0xb02c00 1 := moveW z167 0x20fbcab0a3d6a 5 (by decide +kernel)
-
-theorem z801 : R s509 0xc0300c 1 := moveW z167 0x170baed062e4c6b06b78d42 9 (by decide +kernel)
-
-theorem z802 : R s509 0xc63000 1 := moveW z797 0x2cf6c94f8beeda298a 7 (by decide +kernel)
-
-theorem z803 : R s509 0xd68000 1 := moveW z167 0x7ca0f6caf05becda2e2a 8 (by decide +kernel)
-
-theorem z804 : R s509 0xe0000e 1 := moveW z61 0x9c2f3b42af10d6370941 8 (by decide +kernel)
-
-theorem z805 : R s509 0xe03800 1 := moveW z167 0x52eedb2aab9360a7ad8a 8 (by decide +kernel)
-
-theorem z806 : R s509 0xe70000 1 := moveW z167 0x535eabbecdaae2a 6 (by decide +kernel)
-
-def u807 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79a69a69a69a69a69a69a69a69a69659659659659659659659659659659659659659659659249249249249249249249249249249249249238e38e38e38e38e38e38e38e28a28a28a2861860820820820, 10, [(0xffc1f, 10), (0x1f07c1f, 10), (0x1ff801f, 10), (0x17bdc17, 10), (0x1bdec1b, 10), (0x1def41d, 10), (0x1ef781e, 10), (0xf781e, 9), (0x1bd801b, 9), (0x1d0741d, 9), (0xdec1b, 8), (0xef41d, 8), (0x1b06c1b, 8), (0x1de801d, 8), (0x1e0781e, 8), (0x1ef001e, 8), (0xf7bc0f, 8), (0xd681a, 7), (0xe701c, 7), (0x1906419, 7), (0x19c8019, 7), (0x1ad001a, 7), (0x1c0701c, 7), (0x7c1f, 7), (0xf801f, 7), (0x1f0001f, 7), (0xbdc17, 7), (0xf7bc00, 7), (0x139cc13, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17b8017, 7), (0x5c17, 6), (0x6c1b, 6), (0x741d, 6), (0x781e, 6), (0xb8017, 6), (0xd801b, 6), (0xe801d, 6), (0xf001e, 6), (0x1700017, 6), (0x1b0001b, 6), (0x1d0001d, 6), (0x1e0001e, 6), (0x9cc13, 6), (0xad415, 6), (0xb5816, 6), (0x739c00, 6), (0x1304c13, 6), (0x1398013, 6), (0x1505415, 6), (0x15a8015, 6), (0x1605816, 6), (0x16b0016, 6), (0xb5ac0b, 6), (0xd6b40d, 6), (0xe7380e, 6), (0x5415, 5), (0x5816, 5), (0x6419, 5), (0x681a, 5), (0x701c, 5), (0x94812, 5), (0x98013, 5), (0xa5014, 5), (0xb0016, 5), (0xc8019, 5), (0xd001a, 5), (0xe001c, 5), (0x1104411, 5), (0x1188011, 5), (0x1290012, 5), (0x1300013, 5), (0x1405014, 5), (0x1500015, 5), (0x1900019, 5), (0x1a0001a, 5), (0x1c0001c, 5), (0xf7800, 5), (0x1bd8000, 5), (0x1d07400, 5), (0xb5ac00, 5), (0xd6b400, 5), (0xe73800, 5), (0x7bc0f, 5), (0xf03c0f, 5), (0xf7800f, 5), (0x5014, 4), (0x6018, 4), (0x90012, 4), (0xc0018, 4), (0x1100011, 4), (0x1800018, 4), (0x31806, 4), (0x39c00, 4), (0xb5800, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1398000, 4), (0x1505400, 4), (0x31800, 3), (0x318000, 3), (0x501400, 3), (0xd6800, 3), (0xe7000, 3), (0x1906400, 3), (0x19c8000, 3), (0x1ad0000, 3), (0x1c07000, 3), (0x94a409, 3), (0xa5280a, 3), (0xc6300c, 3), (0x5ac0b, 3), (0x6b40d, 3), (0xb02c0b, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x94800, 2), (0xa5000, 2), (0x1104400, 2), (0x1188000, 2), (0x1290000, 2), (0x1405000, 2), (0x1c07, 2), (0x2c0b, 2), (0x4c13, 2), (0x18c03, 2), (0x29405, 2), (0x38007, 2), (0x5280a, 2), (0x5ac00, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0x8c411, 2), (0xa8015, 2), (0x300c03, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x902409, 2), (0x948009, 2), (0x94a400, 2), (0xa5000a, 2), (0xa52800, 2), (0xb02c00, 2), (0xc0300c, 2), (0xc63000, 2), (0xd68000, 2), (0xe0000e, 2), (0xe03800, 2), (0xe70000, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x41001040041001000000000000001000040000000000041041041000000000000001041041041041041041041001001040000000000000001041041040000000000000000000000000000000000000000000001000000000000000000000000000000040000000000000000000000000000000000000000 0x0, inputWord 0x7c00 0x1fffff0000000 0x60c183060c183060c18306 0x40041000000040040041001001000040000040000000001040000040040000000000041000000040001040000000040000041041000040000000001001041040041040041041001000000000000001001001000000001041041041040000001000000000041000041000000040040000001000000001000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x1040001040000001040040040000000000000001041040001000001001000000001000040001000040001000040000000041000041001000000040001041041040001000000000001041041000000040040040000001041040000001041040040000000040041000040000001001000040000000000040 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x1041041041041041041000000041000000041000000000001040001000000000000001041000041041000040000000040000000000000041041041041041041000000000000000041040000001041041041040000000001001040000001040000000041000040000000001 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x41040041001040000001040000000001001000000000041000041041000000041001040001040001000000040000001001040041041000001000000041040001001000041001040041040040040001040000000040001000001000001000000001000000000001040001040041000000000041000000000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x1041000001041000001001041041000001000000040041040000040040040041001041001000040000001040000000041040041000000040040001001041000041040040040001001001001000001040000001000040000040000040000000040000000001001041000000040040040000040000000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x41041041000000040040000041000041040001041001000001001001040041040040040001000000001040000041041040000000001001000041000041041001040001040041000000040000001040000040001000001000001000000001000000000041040040000001001001000001000000 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x41041041040000000041041001041041041000000000000000000000001041041041041041041041001001001000000000000000000041041041000001041040000041000001041041041041040000040000040000041041041001000000000000000000000000000000000040000 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z807 : R s509 0x1fffc1f 10 := Restricted.jobWith s509 u807 [] (by decide +kernel) (bc z648 (bc z649 (bc z650 (bc z651 (bc z653 (bc z654 (bc z655 (bc z647 (bc z652 (bc z656 (bc z657 (bc z658 (bc z659 (bc z660 (bc z661 (bc z662 (bc z663 (bc z664 (bc z665 (bc z666 (bc z667 (bc z668 (bc z669 (bc z670 (bc z671 (bc z672 (bc z673 (bc z674 (bc z675 (bc z676 (bc z677 (bc z678 (bc z679 (bc z680 (bc z681 (bc z682 (bc z683 (bc z684 (bc z685 (bc z686 (bc z687 (bc z688 (bc z689 (bc z690 (bc z691 (bc z692 (bc z693 (bc z694 (bc z695 (bc z696 (bc z697 (bc z698 (bc z699 (bc z700 (bc z701 (bc z702 (bc z703 (bc z704 (bc z705 (bc z706 (bc z707 (bc z708 (bc z709 (bc z710 (bc z711 (bc z712 (bc z713 (bc z714 (bc z715 (bc z716 (bc z717 (bc z718 (bc z719 (bc z720 (bc z721 (bc z722 (bc z723 (bc z724 (bc z725 (bc z726 (bc z727 (bc z728 (bc z729 (bc z730 (bc z731 (bc z732 (bc z733 (bc z734 (bc z735 (bc z736 (bc z737 (bc z738 (bc z739 (bc z740 (bc z741 (bc z742 (bc z743 (bc z744 (bc z745 (bc z746 (bc z747 (bc z748 (bc z749 (bc z750 (bc z751 (bc z752 (bc z753 (bc z754 (bc z755 (bc z756 (bc z757 (bc z758 (bc z759 (bc z760 (bc z761 (bc z762 (bc z763 (bc z764 (bc z765 (bc z766 (bc z767 (bc z768 (bc z769 (bc z770 (bc z771 (bc z772 (bc z773 (bc z774 (bc z775 (bc z776 (bc z777 (bc z778 (bc z779 (bc z780 (bc z781 (bc z782 (bc z783 (bc z784 (bc z785 (bc z786 (bc z787 (bc z788 (bc z789 (bc z790 (bc z791 (bc z792 (bc z793 (bc z794 (bc z795 (bc z796 (bc z797 (bc z798 (bc z799 (bc z800 (bc z801 (bc z802 (bc z803 (bc z804 (bc z805 (bc z806 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) bn (by decide +kernel)
+theorem ah51 : SubRefute 0x1a0001a 3 := moveW (b := s1023) (c := s1020) z39 0xc46f0abd8458d41 6 (by decide +kernel)
 
-theorem z808 : R s1023 0x1bdec1b 8 := moveW z334 0x8d21474db27c5905bf0ebb54cb2eaa10020 14 (by decide +kernel)
-
-theorem z809 : R s1023 0x1def41d 8 := moveW z334 0x85313bcad17c2af5a820 8 (by decide +kernel)
-
-theorem z810 : R s1023 0x1ef781e 8 := moveW z334 0x0 0 (by decide +kernel)
-
-theorem z811 : R s1023 0xffc1f 7 := moveW z178 0x5b14cc3aedaaa8cb2e6e9360c7ae2a00440 14 (by decide +kernel)
-
-theorem z812 : R s1023 0x1f07c1f 7 := moveW z178 0xb556c9ba4d8322b7a841 8 (by decide +kernel)
-
-theorem z813 : R s1023 0x1ff801f 7 := moveW z178 0x0 0 (by decide +kernel)
-
-theorem z814 : R s1023 0xf7bc0f 7 := moveW z663 0x0 0 (by decide +kernel)
-
-theorem z815 : R s1023 0x17bdc17 7 := moveW z505 0x0 0 (by decide +kernel)
-
-theorem z816 : R s1023 0xdec1b 6 := moveW z195 0x1d06c170c3aeda42cb9ba4d7ae2a00440 13 (by decide +kernel)
-
-theorem z817 : R s1023 0xef41d 6 := moveW z195 0x14c8bf0ebb68cb2840 7 (by decide +kernel)
-
-theorem z818 : R s1023 0xf781e 6 := moveW z192 0x745b1c3aedac68c9ba4d831eb00440 12 (by decide +kernel)
-
-theorem z819 : R s1023 0xf7bc00 6 := moveW z99 0x0 0 (by decide +kernel)
-
-theorem z820 : R s1023 0x1b06c1b 6 := moveW z195 0xb566e9362b7a841 6 (by decide +kernel)
-
-theorem z821 : R s1023 0x1bd801b 6 := moveW z192 0x0 0 (by decide +kernel)
-
-theorem z822 : R s1023 0x1d0741d 6 := moveW z192 0xb566e9360c7a841 6 (by decide +kernel)
-
-theorem z823 : R s1023 0x1de801d 6 := moveW z195 0x0 0 (by decide +kernel)
-
-theorem z824 : R s1023 0x1e0781e 6 := moveW z195 0x2b174db26456fc3aeda32cb10020 11 (by decide +kernel)
-
-theorem z825 : R s1023 0x1ef001e 6 := moveW z195 0x2afc4ef2b468f83c20 7 (by decide +kernel)
-
-theorem z826 : R s1023 0xb5816 5 := moveW z16 0x2d3aba848ba047898458941 9 (by decide +kernel)
-
-theorem z827 : R s1023 0xd681a 5 := moveW z214 0x1d06c30ebb6909ba4d7ac20 9 (by decide +kernel)
-
-theorem z828 : R s1023 0xe701c 5 := moveW z214 0x745b17c58fc3aeda3040 8 (by decide +kernel)
-
-theorem z829 : R s1023 0x739c00 5 := moveW z16 0x0 0 (by decide +kernel)
-
-theorem z830 : R s1023 0x1398013 5 := moveW z16 0x3169c58458540 5 (by decide +kernel)
-
-theorem z831 : R s1023 0x1505415 5 := moveW z16 0x2b6c562e810027818458940 9 (by decide +kernel)
-
-theorem z832 : R s1023 0x1906419 5 := moveW z214 0x26e935ea 3 (by decide +kernel)
-
-theorem z833 : R s1023 0x19c8019 5 := moveW z214 0x0 0 (by decide +kernel)
-
-theorem z834 : R s1023 0x1ad001a 5 := moveW z214 0xabf13bca8f83c20 6 (by decide +kernel)
-
-theorem z835 : R s1023 0x1c0701c 5 := moveW z214 0xb3dd36c98fc3aeda3040 8 (by decide +kernel)
-
-theorem z836 : R s1023 0xb5ac0b 5 := moveW z393 0x8d2146c9f16416fbb54cb2eaa10020 12 (by decide +kernel)
-
-theorem z837 : R s1023 0xd6b40d 5 := moveW z393 0x214bcad17c2af5a820 7 (by decide +kernel)
-
-theorem z838 : R s1023 0xe7380e 5 := moveW z393 0x0 0 (by decide +kernel)
-
-theorem z839 : R s1023 0x741d 4 := moveW z235 0x26e9360c7a841 5 (by decide +kernel)
-
-theorem z840 : R s1023 0x781e 4 := moveW z235 0x9ba4d831eb00440 6 (by decide +kernel)
-
-theorem z841 : R s1023 0xd801b 4 := moveW z235 0x0 0 (by decide +kernel)
-
-theorem z842 : R s1023 0xf001e 4 := moveW z235 0x8bc40 2 (by decide +kernel)
-
-theorem z843 : R s1023 0x1b0001b 4 := moveW z235 0x83f13bcab0a3c20 6 (by decide +kernel)
-
-theorem z844 : R s1023 0x1d0001d 4 := moveW z235 0x20fc4ef2b428f10020 7 (by decide +kernel)
-
-theorem z845 : R s1023 0xce419 4 := moveW z240 0x1cf6bf0ebb6cf9ba4d8a840 9 (by decide +kernel)
-
-theorem z846 : R s1023 0xb5ac00 4 := moveW z121 0x0 0 (by decide +kernel)
-
-theorem z847 : R s1023 0xd6b400 4 := moveW z121 0xb562b9360b62dea 6 (by decide +kernel)
-
-theorem z848 : R s1023 0xe73800 4 := moveW z121 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
-
-theorem z849 : R s1023 0x1a0681a 4 := moveW z240 0x2d59ba4d8ac41 5 (by decide +kernel)
-
-theorem z850 : R s1023 0x1ce001c 4 := moveW z240 0x0 0 (by decide +kernel)
-
-theorem z851 : R s1023 0xffc00 4 := moveW z125 0x0 0 (by decide +kernel)
-
-theorem z852 : R s1023 0x1f07c00 4 := moveW z125 0x20fc4ef2b46b0a3d6a 7 (by decide +kernel)
-
-theorem z853 : R s1023 0x1ff8000 4 := moveW z125 0x8be1174db2545905bf0ebb6ccaae8a 12 (by decide +kernel)
-
-theorem z854 : R s1023 0x7bc0f 4 := moveW z242 0x5b14cbb6aaa32cb9360c7ae2a00440 12 (by decide +kernel)
-
-theorem z855 : R s1023 0xf03c0f 4 := moveW z242 0x2d55b24d8322b7a841 7 (by decide +kernel)
-
-theorem z856 : R s1023 0xf7800f 4 := moveW z242 0x0 0 (by decide +kernel)
-
-theorem z857 : R s1023 0x5415 3 := moveW z39 0x22e810027818458940 7 (by decide +kernel)
-
-theorem z858 : R s1023 0x5816 3 := moveW z39 0x8ba047898458941 6 (by decide +kernel)
-
-theorem z859 : R s1023 0x6419 3 := moveW z39 0x8ba0d190037818458d40 8 (by decide +kernel)
-
-theorem z860 : R s1023 0x681a 3 := moveW z39 0x22e8346478d8458d41 7 (by decide +kernel)
-
-theorem z861 : R s1023 0x701c 3 := moveW z251 0x9ba4d83041 4 (by decide +kernel)
-
-theorem z862 : R s1023 0x31806 3 := moveW z39 0x20c78941 3 (by decide +kernel)
-
-theorem z863 : R s1023 0x39c00 3 := moveW z39 0x0 0 (by decide +kernel)
-
-theorem z864 : R s1023 0x94812 3 := moveW z39 0x9c5ee2302a81161 6 (by decide +kernel)
-
-theorem z865 : R s1023 0x98013 3 := moveW z39 0x9c58458540 4 (by decide +kernel)
-
-theorem z866 : R s1023 0xa5014 3 := moveW z39 0x53e6a73e2e2284a81162 8 (by decide +kernel)
-
-theorem z867 : R s1023 0xb0016 3 := moveW z39 0x7c66f0898450961 6 (by decide +kernel)
-
-theorem z868 : R s1023 0xb5800 3 := moveW z39 0x9bdca 2 (by decide +kernel)
-
-theorem z869 : R s1023 0xc6018 3 := moveW z251 0xba0198da1 4 (by decide +kernel)
-
-theorem z870 : R s1023 0xc8019 3 := moveW z39 0x2719418458d40 5 (by decide +kernel)
-
-theorem z871 : R s1023 0xd001a 3 := moveW z251 0x0 0 (by decide +kernel)
-
-theorem z872 : R s1023 0xe001c 3 := moveW z39 0x2117c67093d8458d42 7 (by decide +kernel)
-
-theorem z873 : R s1023 0x318003 3 := moveW z39 0x2b1a302b78540 5 (by decide +kernel)
-
-theorem z874 : R s1023 0x318c00 3 := moveW z39 0x2b1a31eb 3 (by decide +kernel)
-
-theorem z875 : R s1023 0x501405 3 := moveW z39 0xb468c8316078940 6 (by decide +kernel)
-
-theorem z876 : R s1023 0x529400 3 := moveW z39 0x1917c6cc53e0ca296a 7 (by decide +kernel)
-
-theorem z877 : R s1023 0x631800 3 := moveW z39 0x2cf832aa 3 (by decide +kernel)
-
-theorem z878 : R s1023 0x701c00 3 := moveW z39 0x20fb46b0a3d6a 5 (by decide +kernel)
-
-theorem z879 : R s1023 0x738000 3 := moveW z39 0x8be11545905beccaae8a 8 (by decide +kernel)
-
-theorem z880 : R s1023 0x1104411 3 := moveW z39 0xc468c7b88c81160 6 (by decide +kernel)
-
-theorem z881 : R s1023 0x1188011 3 := moveW z39 0x1ecc468f53e6c2280a81160 9 (by decide +kernel)
-
-theorem z882 : R s1023 0x1290012 3 := moveW z39 0x53e2ac458aabe6c2282a81161 10 (by decide +kernel)
-
-theorem z883 : R s1023 0x1300013 3 := moveW z39 0x83f11ac28f0058450560 8 (by decide +kernel)
-
-theorem z884 : R s1023 0x1398000 3 := moveW z39 0x8be0fc45905beaca2e6a 8 (by decide +kernel)
-
-theorem z885 : R s1023 0x1405014 3 := moveW z39 0xc3eca73e2e2284a81162 8 (by decide +kernel)
-
-theorem z886 : R s1023 0x1500015 3 := moveW z39 0x83f11b428f0098450960 8 (by decide +kernel)
-
-theorem z887 : R s1023 0x1505400 3 := moveW z39 0x22f83f11b428f7296a 7 (by decide +kernel)
-
-theorem z888 : R s1023 0x1806018 3 := moveW z251 0xc0ef20ba0198da1 6 (by decide +kernel)
-
-theorem z889 : R s1023 0x18c0018 3 := moveW z251 0x90c2384b1098ee1 6 (by decide +kernel)
-
-theorem z890 : R s1023 0x1900019 3 := moveW z251 0xc4ef2a4020 4 (by decide +kernel)
-
-theorem z891 : R s1023 0x1a0001a 3 := moveW z39 0xc46f0abd8458d41 6 (by decide +kernel)
-
-theorem z892 : R s1023 0x1c0001c 3 := moveW z39 0xc46f0b3d8458d42 6 (by decide +kernel)
-
-theorem z893 : R s1023 0x5014 2 := moveW z50 0x8ba0461162 4 (by decide +kernel)
-
-theorem z894 : R s1023 0x6018 2 := moveW z50 0x8ba0d61163 4 (by decide +kernel)
-
-theorem z895 : R s1023 0x31800 2 := moveW z50 0x0 0 (by decide +kernel)
-
-theorem z896 : R s1023 0x90012 2 := moveW z50 0x27161161 3 (by decide +kernel)
-
-theorem z897 : R s1023 0xc0018 2 := moveW z50 0x9c65061163 4 (by decide +kernel)
-
-theorem z898 : R s1023 0x318000 2 := moveW z50 0xac590a31eb 4 (by decide +kernel)
-
-theorem z899 : R s1023 0x501400 2 := moveW z50 0x2d1a416a 3 (by decide +kernel)
-
-theorem z900 : R s1023 0x1100011 2 := moveW z50 0xc469061160 4 (by decide +kernel)
-
-theorem z901 : R s1023 0x1800018 2 := moveW z50 0xc46f061163 4 (by decide +kernel)
-
-theorem z902 : R s1023 0xdec00 2 := moveW z151 0x0 0 (by decide +kernel)
-
-theorem z903 : R s1023 0xef400 2 := moveW z151 0x8ae6e9360b62dea 6 (by decide +kernel)
-
-theorem z904 : R s1023 0x94a409 2 := moveW z465 0x852f27c2af5a820 6 (by decide +kernel)
-
-theorem z905 : R s1023 0xa5280a 2 := moveW z465 0x0 0 (by decide +kernel)
-
-theorem z906 : R s1023 0xc6300c 2 := moveW z465 0xb562b9360b62c41 6 (by decide +kernel)
-
-theorem z907 : R s1023 0x1b06c00 2 := moveW z151 0x83f13bcab0a3d6a 6 (by decide +kernel)
-
-theorem z908 : R s1023 0x1de8000 2 := moveW z151 0x2537ca0f74db2c416fbbacda2e2a 11 (by decide +kernel)
-
-theorem z909 : R s1023 0x1e07800 2 := moveW z151 0x52f0ebb6caaae6e9360a7ad8a 10 (by decide +kernel)
-
-theorem z910 : R s1023 0x1ef0000 2 := moveW z151 0x6b94d7ab0fbbacdaae2a 8 (by decide +kernel)
-
-theorem z911 : R s1023 0x5ac0b 2 := moveW z285 0x6c170bb690b2e4d7ae2a00440 10 (by decide +kernel)
-
-theorem z912 : R s1023 0x6b40d 2 := moveW z285 0x5322fbb68cb2840 6 (by decide +kernel)
-
-theorem z913 : R s1023 0xb02c0b 2 := moveW z285 0x2d59362b7a841 5 (by decide +kernel)
-
-theorem z914 : R s1023 0xd6800d 2 := moveW z285 0x0 0 (by decide +kernel)
-
-theorem z915 : R s1023 0xe0380e 2 := moveW z285 0x2b16c9915beeda32cb10020 9 (by decide +kernel)
-
-theorem z916 : R s1023 0xe7000e 2 := moveW z285 0xabef2b468f83c20 6 (by decide +kernel)
-
-theorem z917 : R s1023 0x19ce400 2 := moveW z158 0x0 0 (by decide +kernel)
-
-theorem z918 : R s1023 0x1ad6800 2 := moveW z158 0xabf13bca8f83d6a 6 (by decide +kernel)
-
-theorem z919 : R s1023 0x1ce7000 2 := moveW z158 0x2cf74db253e2fc3aeda298a 9 (by decide +kernel)
-
-theorem z920 : R s1023 0x1c07 1 := moveW z61 0x13001832627816270540 8 (by decide +kernel)
-
-theorem z921 : R s1023 0x2c0b 1 := moveW z61 0x1b401836637816370540 8 (by decide +kernel)
-
-theorem z922 : R s1023 0x4c13 1 := moveW z61 0x2472e04985e0 5 (by decide +kernel)
-
-theorem z923 : R s1023 0x18c03 1 := moveW z61 0x1619adc078540 5 (by decide +kernel)
-
-theorem z924 : R s1023 0x29405 1 := moveW z61 0x9c44e8316078940 6 (by decide +kernel)
-
-theorem z925 : R s1023 0x38007 1 := moveW z61 0x9c5c258540 4 (by decide +kernel)
-
-theorem z926 : R s1023 0x5280a 1 := moveW z167 0x20d78d41 3 (by decide +kernel)
-
-theorem z927 : R s1023 0x5ac00 1 := moveW z167 0x0 0 (by decide +kernel)
-
-theorem z928 : R s1023 0x6300c 1 := moveW z167 0x5c23062e4c6b06b78d42 8 (by decide +kernel)
-
-theorem z929 : R s1023 0x6800d 1 := moveW z61 0x2129c23010d6370940 7 (by decide +kernel)
-
-theorem z930 : R s1023 0x6b400 1 := moveW z167 0x22b9360b62dea 5 (by decide +kernel)
-
-theorem z931 : R s1023 0x8c411 1 := moveW z61 0x1ee81160 3 (by decide +kernel)
-
-theorem z932 : R s1023 0x9cc00 1 := moveW z61 0x0 0 (by decide +kernel)
-
-theorem z933 : R s1023 0xa8015 1 := moveW z61 0x22e2384b02a04989e0 7 (by decide +kernel)
-
-theorem z934 : R s1023 0xad400 1 := moveW z61 0x22b9ba0b62dea 5 (by decide +kernel)
-
-theorem z935 : R s1023 0xd6800 1 := moveW z167 0x9bdca 2 (by decide +kernel)
-
-theorem z936 : R s1023 0xe7000 1 := moveW z167 0x26a8adeb9360a72d8a 7 (by decide +kernel)
-
-theorem z937 : R s1023 0x300c03 1 := moveW z61 0xaae900ac0b72e61505e0 8 (by decide +kernel)
-
-theorem z938 : R s1023 0x528005 1 := moveW z61 0xb2e909ae2e12c02509e0 8 (by decide +kernel)
-
-theorem z939 : R s1023 0x601806 1 := moveW z61 0x2d3ab98e13a0c78941 7 (by decide +kernel)
-
-theorem z940 : R s1023 0x630006 1 := moveW z61 0x26eb4d6eaae2e12c22509e1 9 (by decide +kernel)
-
-theorem z941 : R s1023 0x700007 1 := moveW z61 0x83ed3ac28f005c250560 8 (by decide +kernel)
-
-theorem z942 : R s1023 0x902409 1 := moveW z167 0xbca8d8356078d40 6 (by decide +kernel)
-
-theorem z943 : R s1023 0x948009 1 := moveW z167 0x84af0a346b78d40 6 (by decide +kernel)
-
-theorem z944 : R s1023 0x94a400 1 := moveW z797 0x0 0 (by decide +kernel)
-
-theorem z945 : R s1023 0xa5000a 1 := moveW z167 0x1706c2ebab46b78d41 7 (by decide +kernel)
-
-theorem z946 : R s1023 0xa52800 1 := moveW z797 0x2afbca8f83d6a 5 (by decide +kernel)
-
-theorem z947 : R s1023 0xb02c00 1 := moveW z167 0x20fbcab0a3d6a 5 (by decide +kernel)
-
-theorem z948 : R s1023 0xc0300c 1 := moveW z167 0x170baed062e4c6b06b78d42 9 (by decide +kernel)
-
-theorem z949 : R s1023 0xc63000 1 := moveW z797 0x2cf6c94f8beeda298a 7 (by decide +kernel)
-
-theorem z950 : R s1023 0xd68000 1 := moveW z167 0x7ca0f6caf05becda2e2a 8 (by decide +kernel)
-
-theorem z951 : R s1023 0xe0000e 1 := moveW z61 0x9c2f3b42af10d6370941 8 (by decide +kernel)
-
-theorem z952 : R s1023 0xe03800 1 := moveW z167 0x52eedb2aab9360a7ad8a 8 (by decide +kernel)
-
-theorem z953 : R s1023 0xe70000 1 := moveW z167 0x535eabbecdaae2a 6 (by decide +kernel)
-
-theorem z954 : R s1023 0x118c400 1 := moveW z61 0x82f109b94ea2dea 6 (by decide +kernel)
-
-theorem z955 : R s1023 0x1204812 1 := moveW z61 0x313ab88e7b82a81161 7 (by decide +kernel)
-
-theorem z956 : R s1023 0x1294800 1 := moveW z61 0x9b973c2d4e7aeaa 6 (by decide +kernel)
-
-theorem z957 : R s1023 0x1304c00 1 := moveW z61 0x20fc4eb0a3d6a 5 (by decide +kernel)
-
-theorem z958 : R s1023 0x14a0014 1 := moveW z61 0x74df353b0ab3e2e2284a81162 10 (by decide +kernel)
-
-theorem z959 : R s1023 0x14a5000 1 := moveW z61 0x26e54deec2acf5ba0a8ad8a 9 (by decide +kernel)
-
-theorem z960 : R s1023 0x15a8000 1 := moveW z61 0x7ce0f74f105becea2e2a 8 (by decide +kernel)
-
-theorem z961 : R s1023 0x1600016 1 := moveW z61 0x30bb3aaa2384b0aa04989e1 9 (by decide +kernel)
-
-theorem z962 : R s1023 0x1605800 1 := moveW z61 0x52f0eb2aab9ba0a7ad8a 8 (by decide +kernel)
-
-theorem z963 : R s1023 0x16b0000 1 := moveW z61 0x539eac3eceaae2a 6 (by decide +kernel)
-
-theorem z964 : R s1023 0x1906400 1 := moveW z167 0x24f83f12bc28f7296a 7 (by decide +kernel)
-
-theorem z965 : R s1023 0x19c8000 1 := moveW z167 0x20f6cb105beeda2e6a 7 (by decide +kernel)
-
-theorem z966 : R s1023 0x1ad0000 1 := moveW z167 0x1eac3eedaae6a 5 (by decide +kernel)
-
-theorem z967 : R s1023 0x1c07000 1 := moveW z167 0x1aac36eab2deb9360a72d8a 9 (by decide +kernel)
-
-def u968 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79e79e69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659649249249249249249248e38e38e38e38e38a28a28a1861, 10, [(0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0xf7bc0f, 8), (0x17bdc17, 8), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0xf7bc00, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0xb5ac0b, 6), (0xd6b40d, 6), (0xe7380e, 6), (0x741d, 5), (0x781e, 5), (0xd801b, 5), (0xf001e, 5), (0x1b0001b, 5), (0x1d0001d, 5), (0xce419, 5), (0xb5ac00, 5), (0xd6b400, 5), (0xe73800, 5), (0x1a0681a, 5), (0x1ce001c, 5), (0xffc00, 5), (0x1f07c00, 5), (0x1ff8000, 5), (0x7bc0f, 5), (0xf03c0f, 5), (0xf7800f, 5), (0x5415, 4), (0x5816, 4), (0x6419, 4), (0x681a, 4), (0x701c, 4), (0x31806, 4), (0x39c00, 4), (0x94812, 4), (0x98013, 4), (0xa5014, 4), (0xb0016, 4), (0xb5800, 4), (0xc6018, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1405014, 4), (0x1500015, 4), (0x1505400, 4), (0x1806018, 4), (0x18c0018, 4), (0x1900019, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x5014, 3), (0x6018, 3), (0x31800, 3), (0x90012, 3), (0xc0018, 3), (0x318000, 3), (0x501400, 3), (0x1100011, 3), (0x1800018, 3), (0xdec00, 3), (0xef400, 3), (0x94a409, 3), (0xa5280a, 3), (0xc6300c, 3), (0x1b06c00, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x5ac0b, 3), (0x6b40d, 3), (0xb02c0b, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x19ce400, 3), (0x1ad6800, 3), (0x1ce7000, 3), (0x1c07, 2), (0x2c0b, 2), (0x4c13, 2), (0x18c03, 2), (0x29405, 2), (0x38007, 2), (0x5280a, 2), (0x5ac00, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0x8c411, 2), (0x9cc00, 2), (0xa8015, 2), (0xad400, 2), (0xd6800, 2), (0xe7000, 2), (0x300c03, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x902409, 2), (0x948009, 2), (0x94a400, 2), (0xa5000a, 2), (0xa52800, 2), (0xb02c00, 2), (0xc0300c, 2), (0xc63000, 2), (0xd68000, 2), (0xe0000e, 2), (0xe03800, 2), (0xe70000, 2), (0x118c400, 2), (0x1204812, 2), (0x1294800, 2), (0x1304c00, 2), (0x14a0014, 2), (0x14a5000, 2), (0x15a8000, 2), (0x1600016, 2), (0x1605800, 2), (0x16b0000, 2), (0x1906400, 2), (0x19c8000, 2), (0x1ad0000, 2), (0x1c07000, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x41041041001040041001041001040041001000000000001041001001000040000000000041040000000001041040000041000041000040000000000040001000000041041001000000001000000040000000000000041040001041000000000000000000000000040000000000000040000000000000000 0x0, inputWord 0x7c00 0x1fffff0000000 0x60c183060c183060c18306 0x1040040041001000000040041000000040040041001000000040000040000040000000000001001000001001000000000041001041000001041040001001041040040000000041041000040040000000000001000040001000000001041040000000001040001000000040040040000000000040000000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x40001001040000040040001040001040000001040040040000000000000000000001041000000040040000040040000000041040000001041041001041040040001001000040000000000000000000041041040040001000040000001040001040000040001040000000001001001000000000001000000 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x1041041041041041041041041000000000001040000000000041000000041041040000000000000000000000000000001041041041041041041041040001000040000000040001041040000000000000001041000000000001041000000040000 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x41000041040041001040041040041001040000001040001040000000001001000000000041001040000001040001040000040000041041041040041000040001000000040000001040041041001001041001000000000001041000000001001001000041000000001041041000000001000000000001000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x40041000001041000001000001041000001041000001001001040041041000001000000040040001001000001001001040041040040001041001041041040000041000001040001001040001000000040040040000000001000040041000000040040040041040001000000041000000040000000000040 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x1041000000000041041000000000041041041000000040040001040000041000041040001040000040040000040041001041001041001000041041000001041041000000001040041040000041000001040000000000000040001040040040000001001041001000040000000041000001000000000001 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x41041041041041000000000000000000041041040001041040000000041041001000000000000000000000000000001041001040040000000041041041041041041041040000001041041041000001040000000000000000000000000000000000000041040001000000000000000040000000000 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x41041041041041041041041040000000001041041041040041000001041041040000001041000000041000040000000000000000000000041041041040000000000000041000000001041000000001041000000000001041000000000040000000000000040000001000000000 0x0]⟩
-
-def bs968 : List (List Nat) := [s1020, s1017, s1013, s1005, s989, s957, s893, s765, s509]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem z968 : R s1023 0x1fffc1f 10 := Restricted.jobWith s1023 u968 bs968 (by decide +kernel) (bc z808 (bc z809 (bc z810 (bc z811 (bc z812 (bc z813 (bc z814 (bc z815 (bc z816 (bc z817 (bc z818 (bc z819 (bc z820 (bc z821 (bc z822 (bc z823 (bc z824 (bc z825 (bc z826 (bc z827 (bc z828 (bc z829 (bc z830 (bc z831 (bc z832 (bc z833 (bc z834 (bc z835 (bc z836 (bc z837 (bc z838 (bc z839 (bc z840 (bc z841 (bc z842 (bc z843 (bc z844 (bc z845 (bc z846 (bc z847 (bc z848 (bc z849 (bc z850 (bc z851 (bc z852 (bc z853 (bc z854 (bc z855 (bc z856 (bc z857 (bc z858 (bc z859 (bc z860 (bc z861 (bc z862 (bc z863 (bc z864 (bc z865 (bc z866 (bc z867 (bc z868 (bc z869 (bc z870 (bc z871 (bc z872 (bc z873 (bc z874 (bc z875 (bc z876 (bc z877 (bc z878 (bc z879 (bc z880 (bc z881 (bc z882 (bc z883 (bc z884 (bc z885 (bc z886 (bc z887 (bc z888 (bc z889 (bc z890 (bc z891 (bc z892 (bc z893 (bc z894 (bc z895 (bc z896 (bc z897 (bc z898 (bc z899 (bc z900 (bc z901 (bc z902 (bc z903 (bc z904 (bc z905 (bc z906 (bc z907 (bc z908 (bc z909 (bc z910 (bc z911 (bc z912 (bc z913 (bc z914 (bc z915 (bc z916 (bc z917 (bc z918 (bc z919 (bc z920 (bc z921 (bc z922 (bc z923 (bc z924 (bc z925 (bc z926 (bc z927 (bc z928 (bc z929 (bc z930 (bc z931 (bc z932 (bc z933 (bc z934 (bc z935 (bc z936 (bc z937 (bc z938 (bc z939 (bc z940 (bc z941 (bc z942 (bc z943 (bc z944 (bc z945 (bc z946 (bc z947 (bc z948 (bc z949 (bc z950 (bc z951 (bc z952 (bc z953 (bc z954 (bc z955 (bc z956 (bc z957 (bc z958 (bc z959 (bc z960 (bc z961 (bc z962 (bc z963 (bc z964 (bc z965 (bc z966 (bc z967 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) (bc z171 (bc z328 (bc z329 (bc z330 (bc z491 (bc z492 (bc z493 (bc z646 (bc z807 bn))))))))) (by decide +kernel)
+theorem ah52 : SubRefute 0x1c0001c 3 := moveW (b := s1023) (c := s1020) z39 0xc46f0b3d8458d42 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah53 : SubRefute 0x741d 4 := moveW (b := s1023) (c := s1017) z235 0x26e9360c7a841 5 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah54 : SubRefute 0x781e 4 := moveW (b := s1023) (c := s1017) z235 0x9ba4d831eb00440 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah55 : SubRefute 0xd801b 4 := moveW (b := s1023) (c := s1017) z235 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah56 : SubRefute 0xdec00 2 := moveW (b := s1023) (c := s1020) z151 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah57 : SubRefute 0xef400 2 := moveW (b := s1023) (c := s1020) z151 0x8ae6e9360b62dea 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah58 : SubRefute 0xf001e 4 := moveW (b := s1023) (c := s1017) z235 0x8bc40 2 (by decide +kernel)
+
+def aj59 : Job := ⟨0x94a409, 0x8409, 0xffff, 0x0, 0x0, 2, [], [inputWord 0x9 0xff 0x0 0x0 0x0, inputWord 0x2400 0xf00 0x1111 0x0 0x0, inputWord 0x48000 0xf000 0x2222 0x0 0x0, inputWord 0x900000 0x0 0xcccc 0x0 0x0, inputWord 0x108401 0xff0f 0x4444 0x0 0x0, inputWord 0x842008 0xf0 0xbbbb 0x0 0x0]⟩
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah59 : SubRefute 0x94a409 2 := checkedJob aj59 (by decide +kernel) bn (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah60 : SubRefute 0xa5280a 2 := moveW (b := s1023) (c := s1023) ah59 0xabef2a3e0f5a820 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah61 : SubRefute 0xc6300c 2 := moveW (b := s1023) (c := s1023) ah59 0xb3db253e2fbb68a62840 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah62 : SubRefute 0x1b0001b 4 := moveW (b := s1023) (c := s1017) z235 0x83f13bcab0a3c20 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah63 : SubRefute 0x1b06c00 2 := moveW (b := s1023) (c := s1020) z151 0x83f13bcab0a3d6a 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah64 : SubRefute 0x1d0001d 4 := moveW (b := s1023) (c := s1017) z235 0x20fc4ef2b428f10020 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah65 : SubRefute 0x1de8000 2 := moveW (b := s1023) (c := s1020) z151 0x2537ca0f74db2c416fbbacda2e2a 11 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah66 : SubRefute 0x1e07800 2 := moveW (b := s1023) (c := s1020) z151 0x52f0ebb6caaae6e9360a7ad8a 10 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah67 : SubRefute 0x1ef0000 2 := moveW (b := s1023) (c := s1020) z151 0x6b94d7ab0fbbacdaae2a 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah68 : SubRefute 0x5ac0b 2 := moveW (b := s1023) (c := s1017) z285 0x6c170bb690b2e4d7ae2a00440 10 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah69 : SubRefute 0x6b40d 2 := moveW (b := s1023) (c := s1017) z285 0x5322fbb68cb2840 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah70 : SubRefute 0xb5816 5 := moveW (b := s1023) (c := s1020) z16 0x2d3aba848ba047898458941 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah71 : SubRefute 0xce419 4 := moveW (b := s1023) (c := s1017) z240 0x1cf6bf0ebb6cf9ba4d8a840 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah72 : SubRefute 0xd681a 5 := moveW (b := s1023) (c := s1017) z214 0x1d06c30ebb6909ba4d7ac20 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah73 : SubRefute 0xe701c 5 := moveW (b := s1023) (c := s1017) z214 0x745b17c58fc3aeda3040 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah74 : SubRefute 0x739c00 5 := moveW (b := s1023) (c := s1020) z16 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah75 : SubRefute 0xb02c0b 2 := moveW (b := s1023) (c := s1017) z285 0x2d59362b7a841 5 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah76 : SubRefute 0xb5ac00 4 := moveW (b := s1023) (c := s1020) z121 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah77 : SubRefute 0xd6800d 2 := moveW (b := s1023) (c := s1017) z285 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah78 : SubRefute 0xd6b400 4 := moveW (b := s1023) (c := s1020) z121 0xb562b9360b62dea 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah79 : SubRefute 0xe0380e 2 := moveW (b := s1023) (c := s1017) z285 0x2b16c9915beeda32cb10020 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah80 : SubRefute 0xe7000e 2 := moveW (b := s1023) (c := s1017) z285 0xabef2b468f83c20 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah81 : SubRefute 0xe73800 4 := moveW (b := s1023) (c := s1020) z121 0x52ecabb6aba2a2b9360a7ad8a 10 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah82 : SubRefute 0x1398013 5 := moveW (b := s1023) (c := s1020) z16 0x3169c58458540 5 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah83 : SubRefute 0x1505415 5 := moveW (b := s1023) (c := s1020) z16 0x2b6c562e810027818458940 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah84 : SubRefute 0x1906419 5 := moveW (b := s1023) (c := s1017) z214 0x26e935ea 3 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah85 : SubRefute 0x19c8019 5 := moveW (b := s1023) (c := s1017) z214 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah86 : SubRefute 0x19ce400 2 := moveW (b := s1023) (c := s1020) z158 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah87 : SubRefute 0x1a0681a 4 := moveW (b := s1023) (c := s1017) z240 0x2d59ba4d8ac41 5 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah88 : SubRefute 0x1ad001a 5 := moveW (b := s1023) (c := s1017) z214 0xabf13bca8f83c20 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah89 : SubRefute 0x1ad6800 2 := moveW (b := s1023) (c := s1020) z158 0xabf13bca8f83d6a 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah90 : SubRefute 0x1c0701c 5 := moveW (b := s1023) (c := s1017) z214 0xb3dd36c98fc3aeda3040 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah91 : SubRefute 0x1ce001c 4 := moveW (b := s1023) (c := s1017) z240 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah92 : SubRefute 0x1ce7000 2 := moveW (b := s1023) (c := s1020) z158 0x2cf74db253e2fc3aeda298a 9 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah93 : SubRefute 0xffc00 4 := moveW (b := s1023) (c := s1020) z125 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah94 : SubRefute 0x1f07c00 4 := moveW (b := s1023) (c := s1020) z125 0x20fc4ef2b46b0a3d6a 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah95 : SubRefute 0x1ff8000 4 := moveW (b := s1023) (c := s1020) z125 0x8be1174db2545905bf0ebb6ccaae8a 12 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah96 : SubRefute 0x7bc0f 4 := moveW (b := s1023) (c := s1017) z242 0x5b14cbb6aaa32cb9360c7ae2a00440 12 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah97 : SubRefute 0xdec1b 6 := moveW (b := s1023) (c := s1017) z195 0x1d06c170c3aeda42cb9ba4d7ae2a00440 13 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah98 : SubRefute 0xef41d 6 := moveW (b := s1023) (c := s1017) z195 0x14c8bf0ebb68cb2840 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah99 : SubRefute 0xf781e 6 := moveW (b := s1023) (c := s1017) z192 0x745b1c3aedac68c9ba4d831eb00440 12 (by decide +kernel)
+
+def aj100 : Job := ⟨0xb5ac0b, 0x208c0b, 0x7ffffffff, 0x0, 0x0, 5, [], [inputWord 0xb 0x7fff 0x0 0x0 0x0, inputWord 0x2c00 0x1ff8000 0x42108421 0x0 0x0, inputWord 0x58000 0x3e000000 0x18c6318c6 0x0 0x0, inputWord 0xb00000 0x7c0000000 0x6318c6318 0x0 0x0, inputWord 0x108401 0x3e0f801f 0x210842108 0x0 0x0, inputWord 0x210802 0x7c1f003e0 0x84210842 0x0 0x0, inputWord 0x842008 0x7c00 0x56b5ad6b5 0x0 0x0]⟩
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah100 : SubRefute 0xb5ac0b 5 := checkedJob aj100 (by decide +kernel) bn (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah101 : SubRefute 0xd6b40d 5 := moveW (b := s1023) (c := s1023) ah100 0x2d58ae4d82d8b7a841 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah102 : SubRefute 0xe7380e 5 := moveW (b := s1023) (c := s1023) ah100 0x52ecabb6aba2a2b9360a7ad8a00440 12 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah103 : SubRefute 0xf03c0f 4 := moveW (b := s1023) (c := s1017) z242 0x2d55b24d8322b7a841 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah104 : SubRefute 0xf7800f 4 := moveW (b := s1023) (c := s1017) z242 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah105 : SubRefute 0xf7bc00 6 := moveW (b := s1023) (c := s1020) z99 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah106 : SubRefute 0x1b06c1b 6 := moveW (b := s1023) (c := s1017) z195 0xb566e9362b7a841 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah107 : SubRefute 0x1bd801b 6 := moveW (b := s1023) (c := s1017) z192 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah108 : SubRefute 0x1d0741d 6 := moveW (b := s1023) (c := s1017) z192 0xb566e9360c7a841 6 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah109 : SubRefute 0x1de801d 6 := moveW (b := s1023) (c := s1017) z195 0x0 0 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah110 : SubRefute 0x1e0781e 6 := moveW (b := s1023) (c := s1017) z195 0x2b174db26456fc3aeda32cb10020 11 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah111 : SubRefute 0x1ef001e 6 := moveW (b := s1023) (c := s1017) z195 0x2afc4ef2b468f83c20 7 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah112 : SubRefute 0xffc1f 7 := moveW (b := s1023) (c := s1017) z178 0x5b14cc3aedaaa8cb2e6e9360c7ae2a00440 14 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah113 : SubRefute 0x1f07c1f 7 := moveW (b := s1023) (c := s1017) z178 0xb556c9ba4d8322b7a841 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah114 : SubRefute 0x1ff801f 7 := moveW (b := s1023) (c := s1017) z178 0x0 0 (by decide +kernel)
+
+def aj115 : Job := ⟨0xf7bc0f, 0x628c0f, 0xfffffffffffffff, 0x0, 0x0, 7, [], [inputWord 0xf 0xffffff 0x0 0x0 0x0, inputWord 0x3c00 0xfff000000 0xc30c30c30c30c3 0x0 0x0, inputWord 0x78000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0xf00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f03f00003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f000fc0000fc0 0x104104104104104 0x0 0x0, inputWord 0x421004 0xfc0fc000003f000 0x41041041041041 0x0 0x0, inputWord 0x842008 0xfc0000 0xaaaaaaaaaaaaaaa 0x0 0x0]⟩
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah115 : SubRefute 0xf7bc0f 7 := checkedJob aj115 (by decide +kernel) bn (by decide +kernel)
+
+def aj116 : Job := ⟨0x17bdc17, 0x16acc07, 0xffffffffffff, 0x0, 0x0, 7, [], [inputWord 0x17 0xfff 0x111111111111 0x0 0x0, inputWord 0x5c00 0xfff000 0x222222222222 0x0 0x0, inputWord 0xb8000 0xfff000000 0x444444444444 0x0 0x0, inputWord 0x1700000 0xfff000000000 0x888888888888 0x0 0x0, inputWord 0x108401 0xf00f00f 0x888888888888 0x0 0x0, inputWord 0x210802 0xf0000f00f0 0x444444444444 0x0 0x0, inputWord 0x421004 0xf00f0000f00 0x222222222222 0x0 0x0, inputWord 0x1084010 0xf00f00f00000 0x111111111111 0x0 0x0]⟩
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah116 : SubRefute 0x17bdc17 7 := checkedJob aj116 (by decide +kernel) bn (by decide +kernel)
+
+def aj117 : Job := ⟨0x1bdec1b, 0x128cc0b, 0xfffffffffffffff, 0x0, 0x0, 8, [], [inputWord 0x1b 0x3ffff 0x41041041041041 0x0 0x0, inputWord 0x6c00 0xffffc0000 0x82082082082082 0x0 0x0, inputWord 0xd8000 0xfff000000000 0x30c30c30c30c30c 0x0 0x0, inputWord 0x1b00000 0xfff000000000000 0xc30c30c30c30c30 0x0 0x0, inputWord 0x108401 0x3f000fc003f 0x410410410410410 0x0 0x0, inputWord 0x210802 0x3f00003f000fc0 0x104104104104104 0x0 0x0, inputWord 0x842008 0x3f000 0xaaaaaaaaaaaaaaa 0x0 0x0, inputWord 0x1084010 0xfc0fc0fc0000000 0x41041041041041 0x0 0x0]⟩
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root0 : ((aj117.roots.drop 0).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root1 : ((aj117.roots.drop 1).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root2 : ((aj117.roots.drop 2).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root3 : ((aj117.roots.drop 3).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root4 : ((aj117.roots.drop 4).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root5 : ((aj117.roots.drop 5).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root6 : ((aj117.roots.drop 6).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root7 : ((aj117.roots.drop 7).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root8 : ((aj117.roots.drop 8).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root9 : ((aj117.roots.drop 9).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root10 : ((aj117.roots.drop 10).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root11 : ((aj117.roots.drop 11).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root12 : ((aj117.roots.drop 12).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root13 : ((aj117.roots.drop 13).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root14 : ((aj117.roots.drop 14).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root15 : ((aj117.roots.drop 15).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root16 : ((aj117.roots.drop 16).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root17 : ((aj117.roots.drop 17).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root18 : ((aj117.roots.drop 18).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root19 : ((aj117.roots.drop 19).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root20 : ((aj117.roots.drop 20).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root21 : ((aj117.roots.drop 21).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root22 : ((aj117.roots.drop 22).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root23 : ((aj117.roots.drop 23).take 1).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem minoraj117Root24 : (aj117.roots.drop 24).all aj117.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem closedaj117Roots : aj117.roots.all aj117.closed = true := (all_next aj117.roots aj117.closed 0 1 minoraj117Root0 (all_next aj117.roots aj117.closed 1 1 minoraj117Root1 (all_next aj117.roots aj117.closed 2 1 minoraj117Root2 (all_next aj117.roots aj117.closed 3 1 minoraj117Root3 (all_next aj117.roots aj117.closed 4 1 minoraj117Root4 (all_next aj117.roots aj117.closed 5 1 minoraj117Root5 (all_next aj117.roots aj117.closed 6 1 minoraj117Root6 (all_next aj117.roots aj117.closed 7 1 minoraj117Root7 (all_next aj117.roots aj117.closed 8 1 minoraj117Root8 (all_next aj117.roots aj117.closed 9 1 minoraj117Root9 (all_next aj117.roots aj117.closed 10 1 minoraj117Root10 (all_next aj117.roots aj117.closed 11 1 minoraj117Root11 (all_next aj117.roots aj117.closed 12 1 minoraj117Root12 (all_next aj117.roots aj117.closed 13 1 minoraj117Root13 (all_next aj117.roots aj117.closed 14 1 minoraj117Root14 (all_next aj117.roots aj117.closed 15 1 minoraj117Root15 (all_next aj117.roots aj117.closed 16 1 minoraj117Root16 (all_next aj117.roots aj117.closed 17 1 minoraj117Root17 (all_next aj117.roots aj117.closed 18 1 minoraj117Root18 (all_next aj117.roots aj117.closed 19 1 minoraj117Root19 (all_next aj117.roots aj117.closed 20 1 minoraj117Root20 (all_next aj117.roots aj117.closed 21 1 minoraj117Root21 (all_next aj117.roots aj117.closed 22 1 minoraj117Root22 (all_next aj117.roots aj117.closed 23 1 minoraj117Root23 minoraj117Root24))))))))))))))))))))))))
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah117 : SubRefute 0x1bdec1b 8 := checkedJob aj117 (by decide +kernel) bn closedaj117Roots
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah118 : SubRefute 0x1def41d 8 := moveW (b := s1023) (c := s1023) ah117 0xb562b9ba4d82d8b7a841 8 (by decide +kernel)
+
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah119 : SubRefute 0x1ef781e 8 := moveW (b := s1023) (c := s1023) ah117 0x52ecac3aedaae8a8ae6e9360a7ad8a00440 14 (by decide +kernel)
+
+def aj120 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x1fffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79e79e69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659649249249249249249248e38e38e38e38e38a28a28a1861, 10, [(0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0xf7bc0f, 8), (0x17bdc17, 8), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0xf7bc00, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0xb5ac0b, 6), (0xd6b40d, 6), (0xe7380e, 6), (0x741d, 5), (0x781e, 5), (0xd801b, 5), (0xf001e, 5), (0x1b0001b, 5), (0x1d0001d, 5), (0xce419, 5), (0xb5ac00, 5), (0xd6b400, 5), (0xe73800, 5), (0x1a0681a, 5), (0x1ce001c, 5), (0xffc00, 5), (0x1f07c00, 5), (0x1ff8000, 5), (0x7bc0f, 5), (0xf03c0f, 5), (0xf7800f, 5), (0x5415, 4), (0x5816, 4), (0x6419, 4), (0x681a, 4), (0x701c, 4), (0x31806, 4), (0x39c00, 4), (0x94812, 4), (0x98013, 4), (0xa5014, 4), (0xb0016, 4), (0xb5800, 4), (0xc6018, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x318003, 4), (0x318c00, 4), (0x501405, 4), (0x529400, 4), (0x631800, 4), (0x701c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1405014, 4), (0x1500015, 4), (0x1505400, 4), (0x1806018, 4), (0x18c0018, 4), (0x1900019, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x5014, 3), (0x6018, 3), (0x31800, 3), (0x90012, 3), (0xc0018, 3), (0x318000, 3), (0x501400, 3), (0x1100011, 3), (0x1800018, 3), (0xdec00, 3), (0xef400, 3), (0x94a409, 3), (0xa5280a, 3), (0xc6300c, 3), (0x1b06c00, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x5ac0b, 3), (0x6b40d, 3), (0xb02c0b, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x19ce400, 3), (0x1ad6800, 3), (0x1ce7000, 3), (0x1c07, 2), (0x2c0b, 2), (0x4c13, 2), (0x18c03, 2), (0x29405, 2), (0x38007, 2), (0x5280a, 2), (0x5ac00, 2)], [inputWord 0x1f 0x3ff 0x402010055 0x40000000000041040000000001041040000041000041000040000000000040001000000041041001000000001000000040000000000000041040001041000000000000000000000000040000000000000040000000000000000 0x0, inputWord 0x7c00 0x7fc00 0x80466ca0 0x40000000000001001000001001000000000041001041000001041040001001041040040000000041041000040040000000000001000040001000000001041040000000001040001000000040040040000000000040000000 0x0, inputWord 0xf8000 0xff80000 0x1d988108 0x1041000000040040000040040000000041040000001041041001041040040001001000040000000000000000000041041040040001000040000001040001040000040001040000000001001001000000000001000000 0x0, inputWord 0x1f00000 0x1ff0000000 0x1b60201202 0x41041041041000000000001040000000000041000000041041040000000000000000000000000000001041041041041041041041040001000040000000040001041040000000000000001041000000000001041000000040000 0x0, inputWord 0x108401 0x381c03 0x920201002 0x1000000000041001040000001040001040000040000041041041040041000040001000000040000001040041041001001041001000000000001041000000001001001000041000000001041041000000001000000000001000 0x0, inputWord 0x210802 0x7000e00c 0x14888008 0x1000000040040001001000001001001040041040040001041001041041040000041000001040001001040001000000040040040000000001000040041000000040040040041040001000000041000000040000000000040 0x0, inputWord 0x421004 0x381c00030 0x80422420 0x41000041040001040000040040000040041001041001041001000041041000001041041000000001040041040000041000001040000000000000040001040040040000001001041001000040000000041000001000000000001 0x0, inputWord 0x842008 0x3c0 0x1249144b80 0x41041001000000000000000000000000000001041001040040000000041041041041041041041040000001041041041000001040000000000000000000000000000000000000041040001000000000000000040000000000 0x0, inputWord 0x1084010 0x1c0e070000 0x402010055 0x41041040041000001041041040000001041000000041000040000000000000000000000041041041040000000000000041000000001041000000001041000000000001041000000000040000000000000040000001000000000 0x0]⟩
+
+abbrev ordinaryPass (k : Nat) (s : St) : Bool :=
+  !noptF aj120.mask aj120.target (aj120.mask ^^^ aj120.target) aj120.pairMask aj120.guard k s.ls s.pz s.ws
+
+abbrev ordinaryNext (xs : List St) : List St :=
+  xs.flatMap (kidsL aj120.mask aj120.pairMask aj120.guard 9)
+
+theorem ordinaryDescend (xs : List St)
+    (early : xs.all (fun s => !isGoalW aj120.target s.ws) = true)
+    (done : (ordinaryNext xs).all (ordinaryPass 9) = true) : xs.all aj120.closed = true :=
+  expand_refute aj120.mask aj120.target (aj120.mask ^^^ aj120.target) aj120.pairMask aj120.guard 7 xs early done
+
+abbrev ordinaryChildren0 := ordinaryNext ((aj120.roots.drop 0).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf0_0 : ((ordinaryChildren0.drop 0).take 11).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf0_1 : (ordinaryChildren0.drop 11).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar0 : ((aj120.roots.drop 0).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren0 (ordinaryPass 9) 0 11 ordinaryLeaf0_0 ordinaryLeaf0_1)
+
+abbrev ordinaryChildren1 := ordinaryNext ((aj120.roots.drop 1).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf1_0 : ((ordinaryChildren1.drop 0).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf1_1 : ((ordinaryChildren1.drop 10).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf1_2 : (ordinaryChildren1.drop 15).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar1 : ((aj120.roots.drop 1).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren1 (ordinaryPass 9) 0 10 ordinaryLeaf1_0 (all_next ordinaryChildren1 (ordinaryPass 9) 10 5 ordinaryLeaf1_1 ordinaryLeaf1_2))
+
+abbrev ordinaryChildren2 := ordinaryNext ((aj120.roots.drop 2).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf2_0 : ((ordinaryChildren2.drop 0).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf2_1 : ((ordinaryChildren2.drop 10).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf2_2 : (ordinaryChildren2.drop 14).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar2 : ((aj120.roots.drop 2).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren2 (ordinaryPass 9) 0 10 ordinaryLeaf2_0 (all_next ordinaryChildren2 (ordinaryPass 9) 10 4 ordinaryLeaf2_1 ordinaryLeaf2_2))
+
+abbrev ordinaryChildren3 := ordinaryNext ((aj120.roots.drop 3).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf3_0 : ((ordinaryChildren3.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf3_1 : ((ordinaryChildren3.drop 6).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf3_2 : ((ordinaryChildren3.drop 8).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf3_3 : ((ordinaryChildren3.drop 13).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf3_4 : (ordinaryChildren3.drop 15).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar3 : ((aj120.roots.drop 3).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren3 (ordinaryPass 9) 0 6 ordinaryLeaf3_0 (all_next ordinaryChildren3 (ordinaryPass 9) 6 2 ordinaryLeaf3_1 (all_next ordinaryChildren3 (ordinaryPass 9) 8 5 ordinaryLeaf3_2 (all_next ordinaryChildren3 (ordinaryPass 9) 13 2 ordinaryLeaf3_3 ordinaryLeaf3_4))))
+
+abbrev ordinaryChildren4 := ordinaryNext ((aj120.roots.drop 4).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf4_0 : ((ordinaryChildren4.drop 0).take 13).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf4_1 : ((ordinaryChildren4.drop 13).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf4_2 : (ordinaryChildren4.drop 23).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar4 : ((aj120.roots.drop 4).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren4 (ordinaryPass 9) 0 13 ordinaryLeaf4_0 (all_next ordinaryChildren4 (ordinaryPass 9) 13 10 ordinaryLeaf4_1 ordinaryLeaf4_2))
+
+abbrev ordinaryChildren5 := ordinaryNext ((aj120.roots.drop 5).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf5_0 : ((ordinaryChildren5.drop 0).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf5_1 : ((ordinaryChildren5.drop 7).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf5_2 : ((ordinaryChildren5.drop 9).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf5_3 : (ordinaryChildren5.drop 14).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar5 : ((aj120.roots.drop 5).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren5 (ordinaryPass 9) 0 7 ordinaryLeaf5_0 (all_next ordinaryChildren5 (ordinaryPass 9) 7 2 ordinaryLeaf5_1 (all_next ordinaryChildren5 (ordinaryPass 9) 9 5 ordinaryLeaf5_2 ordinaryLeaf5_3)))
+
+abbrev ordinaryChildren6 := ordinaryNext ((aj120.roots.drop 6).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf6_0 : ((ordinaryChildren6.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf6_1 : ((ordinaryChildren6.drop 6).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf6_2 : ((ordinaryChildren6.drop 9).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf6_3 : (ordinaryChildren6.drop 17).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar6 : ((aj120.roots.drop 6).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren6 (ordinaryPass 9) 0 6 ordinaryLeaf6_0 (all_next ordinaryChildren6 (ordinaryPass 9) 6 3 ordinaryLeaf6_1 (all_next ordinaryChildren6 (ordinaryPass 9) 9 8 ordinaryLeaf6_2 ordinaryLeaf6_3)))
+
+abbrev ordinaryChildren7 := ordinaryNext ((aj120.roots.drop 7).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf7_0 : ((ordinaryChildren7.drop 0).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf7_1 : ((ordinaryChildren7.drop 7).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf7_2 : (ordinaryChildren7.drop 12).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar7 : ((aj120.roots.drop 7).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren7 (ordinaryPass 9) 0 7 ordinaryLeaf7_0 (all_next ordinaryChildren7 (ordinaryPass 9) 7 5 ordinaryLeaf7_1 ordinaryLeaf7_2))
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar8 : ((aj120.roots.drop 8).take 1).all aj120.closed = true := by decide +kernel
+
+abbrev ordinaryChildren9 := ordinaryNext ((aj120.roots.drop 9).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf9_0 : ((ordinaryChildren9.drop 0).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf9_1 : ((ordinaryChildren9.drop 7).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf9_2 : ((ordinaryChildren9.drop 10).take 9).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf9_3 : ((ordinaryChildren9.drop 19).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf9_4 : (ordinaryChildren9.drop 25).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar9 : ((aj120.roots.drop 9).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren9 (ordinaryPass 9) 0 7 ordinaryLeaf9_0 (all_next ordinaryChildren9 (ordinaryPass 9) 7 3 ordinaryLeaf9_1 (all_next ordinaryChildren9 (ordinaryPass 9) 10 9 ordinaryLeaf9_2 (all_next ordinaryChildren9 (ordinaryPass 9) 19 6 ordinaryLeaf9_3 ordinaryLeaf9_4))))
+
+abbrev ordinaryChildren10 := ordinaryNext ((aj120.roots.drop 10).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_0 : ((ordinaryChildren10.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_1 : ((ordinaryChildren10.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_2 : ((ordinaryChildren10.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_3 : ((ordinaryChildren10.drop 8).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_4 : ((ordinaryChildren10.drop 13).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf10_5 : (ordinaryChildren10.drop 23).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar10 : ((aj120.roots.drop 10).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren10 (ordinaryPass 9) 0 6 ordinaryLeaf10_0 (all_next ordinaryChildren10 (ordinaryPass 9) 6 1 ordinaryLeaf10_1 (all_next ordinaryChildren10 (ordinaryPass 9) 7 1 ordinaryLeaf10_2 (all_next ordinaryChildren10 (ordinaryPass 9) 8 5 ordinaryLeaf10_3 (all_next ordinaryChildren10 (ordinaryPass 9) 13 10 ordinaryLeaf10_4 ordinaryLeaf10_5)))))
+
+abbrev ordinaryChildren11 := ordinaryNext ((aj120.roots.drop 11).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf11_0 : ((ordinaryChildren11.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf11_1 : ((ordinaryChildren11.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf11_2 : ((ordinaryChildren11.drop 7).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf11_3 : ((ordinaryChildren11.drop 13).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf11_4 : (ordinaryChildren11.drop 21).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar11 : ((aj120.roots.drop 11).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren11 (ordinaryPass 9) 0 6 ordinaryLeaf11_0 (all_next ordinaryChildren11 (ordinaryPass 9) 6 1 ordinaryLeaf11_1 (all_next ordinaryChildren11 (ordinaryPass 9) 7 6 ordinaryLeaf11_2 (all_next ordinaryChildren11 (ordinaryPass 9) 13 8 ordinaryLeaf11_3 ordinaryLeaf11_4))))
+
+abbrev ordinaryChildren12 := ordinaryNext ((aj120.roots.drop 12).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_0 : ((ordinaryChildren12.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_1 : ((ordinaryChildren12.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_2 : ((ordinaryChildren12.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_3 : ((ordinaryChildren12.drop 8).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_4 : ((ordinaryChildren12.drop 9).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_5 : ((ordinaryChildren12.drop 14).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_6 : ((ordinaryChildren12.drop 15).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_7 : ((ordinaryChildren12.drop 19).take 9).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf12_8 : (ordinaryChildren12.drop 28).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar12 : ((aj120.roots.drop 12).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren12 (ordinaryPass 9) 0 6 ordinaryLeaf12_0 (all_next ordinaryChildren12 (ordinaryPass 9) 6 1 ordinaryLeaf12_1 (all_next ordinaryChildren12 (ordinaryPass 9) 7 1 ordinaryLeaf12_2 (all_next ordinaryChildren12 (ordinaryPass 9) 8 1 ordinaryLeaf12_3 (all_next ordinaryChildren12 (ordinaryPass 9) 9 5 ordinaryLeaf12_4 (all_next ordinaryChildren12 (ordinaryPass 9) 14 1 ordinaryLeaf12_5 (all_next ordinaryChildren12 (ordinaryPass 9) 15 4 ordinaryLeaf12_6 (all_next ordinaryChildren12 (ordinaryPass 9) 19 9 ordinaryLeaf12_7 ordinaryLeaf12_8))))))))
+
+abbrev ordinaryChildren13 := ordinaryNext ((aj120.roots.drop 13).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf13_0 : ((ordinaryChildren13.drop 0).take 12).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf13_1 : ((ordinaryChildren13.drop 12).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf13_2 : (ordinaryChildren13.drop 16).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar13 : ((aj120.roots.drop 13).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren13 (ordinaryPass 9) 0 12 ordinaryLeaf13_0 (all_next ordinaryChildren13 (ordinaryPass 9) 12 4 ordinaryLeaf13_1 ordinaryLeaf13_2))
+
+abbrev ordinaryChildren14 := ordinaryNext ((aj120.roots.drop 14).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_0 : ((ordinaryChildren14.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_1 : ((ordinaryChildren14.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_2 : ((ordinaryChildren14.drop 7).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_3 : ((ordinaryChildren14.drop 10).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_4 : ((ordinaryChildren14.drop 18).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_5 : ((ordinaryChildren14.drop 24).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_6 : ((ordinaryChildren14.drop 25).take 17).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf14_7 : (ordinaryChildren14.drop 42).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar14 : ((aj120.roots.drop 14).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren14 (ordinaryPass 9) 0 6 ordinaryLeaf14_0 (all_next ordinaryChildren14 (ordinaryPass 9) 6 1 ordinaryLeaf14_1 (all_next ordinaryChildren14 (ordinaryPass 9) 7 3 ordinaryLeaf14_2 (all_next ordinaryChildren14 (ordinaryPass 9) 10 8 ordinaryLeaf14_3 (all_next ordinaryChildren14 (ordinaryPass 9) 18 6 ordinaryLeaf14_4 (all_next ordinaryChildren14 (ordinaryPass 9) 24 1 ordinaryLeaf14_5 (all_next ordinaryChildren14 (ordinaryPass 9) 25 17 ordinaryLeaf14_6 ordinaryLeaf14_7)))))))
+
+abbrev ordinaryChildren15 := ordinaryNext ((aj120.roots.drop 15).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_0 : ((ordinaryChildren15.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_1 : ((ordinaryChildren15.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_2 : ((ordinaryChildren15.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_3 : ((ordinaryChildren15.drop 8).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_4 : ((ordinaryChildren15.drop 13).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf15_5 : (ordinaryChildren15.drop 23).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar15 : ((aj120.roots.drop 15).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren15 (ordinaryPass 9) 0 6 ordinaryLeaf15_0 (all_next ordinaryChildren15 (ordinaryPass 9) 6 1 ordinaryLeaf15_1 (all_next ordinaryChildren15 (ordinaryPass 9) 7 1 ordinaryLeaf15_2 (all_next ordinaryChildren15 (ordinaryPass 9) 8 5 ordinaryLeaf15_3 (all_next ordinaryChildren15 (ordinaryPass 9) 13 10 ordinaryLeaf15_4 ordinaryLeaf15_5)))))
+
+abbrev ordinaryChildren16 := ordinaryNext ((aj120.roots.drop 16).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_0 : ((ordinaryChildren16.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_1 : ((ordinaryChildren16.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_2 : ((ordinaryChildren16.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_3 : ((ordinaryChildren16.drop 8).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_4 : ((ordinaryChildren16.drop 9).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_5 : ((ordinaryChildren16.drop 14).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_6 : ((ordinaryChildren16.drop 15).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_7 : ((ordinaryChildren16.drop 18).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf16_8 : (ordinaryChildren16.drop 28).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar16 : ((aj120.roots.drop 16).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren16 (ordinaryPass 9) 0 6 ordinaryLeaf16_0 (all_next ordinaryChildren16 (ordinaryPass 9) 6 1 ordinaryLeaf16_1 (all_next ordinaryChildren16 (ordinaryPass 9) 7 1 ordinaryLeaf16_2 (all_next ordinaryChildren16 (ordinaryPass 9) 8 1 ordinaryLeaf16_3 (all_next ordinaryChildren16 (ordinaryPass 9) 9 5 ordinaryLeaf16_4 (all_next ordinaryChildren16 (ordinaryPass 9) 14 1 ordinaryLeaf16_5 (all_next ordinaryChildren16 (ordinaryPass 9) 15 3 ordinaryLeaf16_6 (all_next ordinaryChildren16 (ordinaryPass 9) 18 10 ordinaryLeaf16_7 ordinaryLeaf16_8))))))))
+
+abbrev ordinaryChildren17 := ordinaryNext ((aj120.roots.drop 17).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_0 : ((ordinaryChildren17.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_1 : ((ordinaryChildren17.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_2 : ((ordinaryChildren17.drop 7).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_3 : ((ordinaryChildren17.drop 13).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_4 : ((ordinaryChildren17.drop 21).take 13).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf17_5 : (ordinaryChildren17.drop 34).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar17 : ((aj120.roots.drop 17).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren17 (ordinaryPass 9) 0 6 ordinaryLeaf17_0 (all_next ordinaryChildren17 (ordinaryPass 9) 6 1 ordinaryLeaf17_1 (all_next ordinaryChildren17 (ordinaryPass 9) 7 6 ordinaryLeaf17_2 (all_next ordinaryChildren17 (ordinaryPass 9) 13 8 ordinaryLeaf17_3 (all_next ordinaryChildren17 (ordinaryPass 9) 21 13 ordinaryLeaf17_4 ordinaryLeaf17_5)))))
+
+abbrev ordinaryChildren18 := ordinaryNext ((aj120.roots.drop 18).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf18_0 : ((ordinaryChildren18.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf18_1 : ((ordinaryChildren18.drop 6).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf18_2 : ((ordinaryChildren18.drop 11).take 17).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf18_3 : (ordinaryChildren18.drop 28).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar18 : ((aj120.roots.drop 18).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren18 (ordinaryPass 9) 0 6 ordinaryLeaf18_0 (all_next ordinaryChildren18 (ordinaryPass 9) 6 5 ordinaryLeaf18_1 (all_next ordinaryChildren18 (ordinaryPass 9) 11 17 ordinaryLeaf18_2 ordinaryLeaf18_3)))
+
+abbrev ordinaryChildren19 := ordinaryNext ((aj120.roots.drop 19).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_0 : ((ordinaryChildren19.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_1 : ((ordinaryChildren19.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_2 : ((ordinaryChildren19.drop 7).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_3 : ((ordinaryChildren19.drop 10).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_4 : ((ordinaryChildren19.drop 18).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_5 : ((ordinaryChildren19.drop 19).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf19_6 : (ordinaryChildren19.drop 29).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar19 : ((aj120.roots.drop 19).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren19 (ordinaryPass 9) 0 6 ordinaryLeaf19_0 (all_next ordinaryChildren19 (ordinaryPass 9) 6 1 ordinaryLeaf19_1 (all_next ordinaryChildren19 (ordinaryPass 9) 7 3 ordinaryLeaf19_2 (all_next ordinaryChildren19 (ordinaryPass 9) 10 8 ordinaryLeaf19_3 (all_next ordinaryChildren19 (ordinaryPass 9) 18 1 ordinaryLeaf19_4 (all_next ordinaryChildren19 (ordinaryPass 9) 19 10 ordinaryLeaf19_5 ordinaryLeaf19_6))))))
+
+abbrev ordinaryChildren20 := ordinaryNext ((aj120.roots.drop 20).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_0 : ((ordinaryChildren20.drop 0).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_1 : ((ordinaryChildren20.drop 5).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_2 : ((ordinaryChildren20.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_3 : ((ordinaryChildren20.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_4 : ((ordinaryChildren20.drop 8).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_5 : ((ordinaryChildren20.drop 9).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_6 : ((ordinaryChildren20.drop 14).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_7 : ((ordinaryChildren20.drop 15).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_8 : ((ordinaryChildren20.drop 21).take 10).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf20_9 : (ordinaryChildren20.drop 31).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar20 : ((aj120.roots.drop 20).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren20 (ordinaryPass 9) 0 5 ordinaryLeaf20_0 (all_next ordinaryChildren20 (ordinaryPass 9) 5 1 ordinaryLeaf20_1 (all_next ordinaryChildren20 (ordinaryPass 9) 6 1 ordinaryLeaf20_2 (all_next ordinaryChildren20 (ordinaryPass 9) 7 1 ordinaryLeaf20_3 (all_next ordinaryChildren20 (ordinaryPass 9) 8 1 ordinaryLeaf20_4 (all_next ordinaryChildren20 (ordinaryPass 9) 9 5 ordinaryLeaf20_5 (all_next ordinaryChildren20 (ordinaryPass 9) 14 1 ordinaryLeaf20_6 (all_next ordinaryChildren20 (ordinaryPass 9) 15 6 ordinaryLeaf20_7 (all_next ordinaryChildren20 (ordinaryPass 9) 21 10 ordinaryLeaf20_8 ordinaryLeaf20_9)))))))))
+
+abbrev ordinaryChildren21 := ordinaryNext ((aj120.roots.drop 21).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf21_0 : ((ordinaryChildren21.drop 0).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf21_1 : ((ordinaryChildren21.drop 7).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf21_2 : ((ordinaryChildren21.drop 8).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf21_3 : ((ordinaryChildren21.drop 15).take 11).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf21_4 : (ordinaryChildren21.drop 26).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar21 : ((aj120.roots.drop 21).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren21 (ordinaryPass 9) 0 7 ordinaryLeaf21_0 (all_next ordinaryChildren21 (ordinaryPass 9) 7 1 ordinaryLeaf21_1 (all_next ordinaryChildren21 (ordinaryPass 9) 8 7 ordinaryLeaf21_2 (all_next ordinaryChildren21 (ordinaryPass 9) 15 11 ordinaryLeaf21_3 ordinaryLeaf21_4))))
+
+abbrev ordinaryChildren22 := ordinaryNext ((aj120.roots.drop 22).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf22_0 : ((ordinaryChildren22.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf22_1 : ((ordinaryChildren22.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf22_2 : ((ordinaryChildren22.drop 7).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf22_3 : ((ordinaryChildren22.drop 13).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf22_4 : (ordinaryChildren22.drop 20).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar22 : ((aj120.roots.drop 22).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren22 (ordinaryPass 9) 0 6 ordinaryLeaf22_0 (all_next ordinaryChildren22 (ordinaryPass 9) 6 1 ordinaryLeaf22_1 (all_next ordinaryChildren22 (ordinaryPass 9) 7 6 ordinaryLeaf22_2 (all_next ordinaryChildren22 (ordinaryPass 9) 13 7 ordinaryLeaf22_3 ordinaryLeaf22_4))))
+
+abbrev ordinaryChildren23 := ordinaryNext ((aj120.roots.drop 23).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf23_0 : ((ordinaryChildren23.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf23_1 : ((ordinaryChildren23.drop 6).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf23_2 : ((ordinaryChildren23.drop 10).take 12).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf23_3 : (ordinaryChildren23.drop 22).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar23 : ((aj120.roots.drop 23).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren23 (ordinaryPass 9) 0 6 ordinaryLeaf23_0 (all_next ordinaryChildren23 (ordinaryPass 9) 6 4 ordinaryLeaf23_1 (all_next ordinaryChildren23 (ordinaryPass 9) 10 12 ordinaryLeaf23_2 ordinaryLeaf23_3)))
+
+abbrev ordinaryChildren24 := ordinaryNext ((aj120.roots.drop 24).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_0 : ((ordinaryChildren24.drop 0).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_1 : ((ordinaryChildren24.drop 6).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_2 : ((ordinaryChildren24.drop 7).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_3 : ((ordinaryChildren24.drop 9).take 9).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_4 : ((ordinaryChildren24.drop 18).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_5 : ((ordinaryChildren24.drop 19).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_6 : ((ordinaryChildren24.drop 27).take 18).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf24_7 : (ordinaryChildren24.drop 45).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar24 : ((aj120.roots.drop 24).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren24 (ordinaryPass 9) 0 6 ordinaryLeaf24_0 (all_next ordinaryChildren24 (ordinaryPass 9) 6 1 ordinaryLeaf24_1 (all_next ordinaryChildren24 (ordinaryPass 9) 7 2 ordinaryLeaf24_2 (all_next ordinaryChildren24 (ordinaryPass 9) 9 9 ordinaryLeaf24_3 (all_next ordinaryChildren24 (ordinaryPass 9) 18 1 ordinaryLeaf24_4 (all_next ordinaryChildren24 (ordinaryPass 9) 19 8 ordinaryLeaf24_5 (all_next ordinaryChildren24 (ordinaryPass 9) 27 18 ordinaryLeaf24_6 ordinaryLeaf24_7)))))))
+
+abbrev ordinaryChildren25 := ordinaryNext ((aj120.roots.drop 25).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_0 : ((ordinaryChildren25.drop 0).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_1 : ((ordinaryChildren25.drop 5).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_2 : ((ordinaryChildren25.drop 7).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_3 : ((ordinaryChildren25.drop 14).take 7).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_4 : ((ordinaryChildren25.drop 21).take 24).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf25_5 : (ordinaryChildren25.drop 45).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar25 : ((aj120.roots.drop 25).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren25 (ordinaryPass 9) 0 5 ordinaryLeaf25_0 (all_next ordinaryChildren25 (ordinaryPass 9) 5 2 ordinaryLeaf25_1 (all_next ordinaryChildren25 (ordinaryPass 9) 7 7 ordinaryLeaf25_2 (all_next ordinaryChildren25 (ordinaryPass 9) 14 7 ordinaryLeaf25_3 (all_next ordinaryChildren25 (ordinaryPass 9) 21 24 ordinaryLeaf25_4 ordinaryLeaf25_5)))))
+
+abbrev ordinaryChildren26 := ordinaryNext ((aj120.roots.drop 26).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf26_0 : ((ordinaryChildren26.drop 0).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf26_1 : ((ordinaryChildren26.drop 4).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf26_2 : ((ordinaryChildren26.drop 6).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf26_3 : ((ordinaryChildren26.drop 14).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf26_4 : (ordinaryChildren26.drop 20).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar26 : ((aj120.roots.drop 26).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren26 (ordinaryPass 9) 0 4 ordinaryLeaf26_0 (all_next ordinaryChildren26 (ordinaryPass 9) 4 2 ordinaryLeaf26_1 (all_next ordinaryChildren26 (ordinaryPass 9) 6 8 ordinaryLeaf26_2 (all_next ordinaryChildren26 (ordinaryPass 9) 14 6 ordinaryLeaf26_3 ordinaryLeaf26_4))))
+
+abbrev ordinaryChildren27 := ordinaryNext ((aj120.roots.drop 27).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf27_0 : ((ordinaryChildren27.drop 0).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf27_1 : ((ordinaryChildren27.drop 5).take 5).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf27_2 : ((ordinaryChildren27.drop 10).take 8).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf27_3 : ((ordinaryChildren27.drop 18).take 21).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf27_4 : (ordinaryChildren27.drop 39).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar27 : ((aj120.roots.drop 27).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren27 (ordinaryPass 9) 0 5 ordinaryLeaf27_0 (all_next ordinaryChildren27 (ordinaryPass 9) 5 5 ordinaryLeaf27_1 (all_next ordinaryChildren27 (ordinaryPass 9) 10 8 ordinaryLeaf27_2 (all_next ordinaryChildren27 (ordinaryPass 9) 18 21 ordinaryLeaf27_3 ordinaryLeaf27_4))))
+
+abbrev ordinaryChildren28 := ordinaryNext ((aj120.roots.drop 28).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf28_0 : ((ordinaryChildren28.drop 0).take 13).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf28_1 : ((ordinaryChildren28.drop 13).take 24).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf28_2 : (ordinaryChildren28.drop 37).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar28 : ((aj120.roots.drop 28).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren28 (ordinaryPass 9) 0 13 ordinaryLeaf28_0 (all_next ordinaryChildren28 (ordinaryPass 9) 13 24 ordinaryLeaf28_1 ordinaryLeaf28_2))
+
+abbrev ordinaryChildren29 := ordinaryNext ((aj120.roots.drop 29).take 1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_0 : ((ordinaryChildren29.drop 0).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_1 : ((ordinaryChildren29.drop 3).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_2 : ((ordinaryChildren29.drop 4).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_3 : ((ordinaryChildren29.drop 6).take 4).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_4 : ((ordinaryChildren29.drop 10).take 3).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_5 : ((ordinaryChildren29.drop 13).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_6 : ((ordinaryChildren29.drop 14).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_7 : ((ordinaryChildren29.drop 20).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_8 : ((ordinaryChildren29.drop 21).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_9 : ((ordinaryChildren29.drop 22).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_10 : ((ordinaryChildren29.drop 23).take 2).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_11 : ((ordinaryChildren29.drop 25).take 11).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_12 : ((ordinaryChildren29.drop 36).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_13 : ((ordinaryChildren29.drop 37).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_14 : ((ordinaryChildren29.drop 38).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_15 : ((ordinaryChildren29.drop 39).take 1).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_16 : ((ordinaryChildren29.drop 40).take 6).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_17 : ((ordinaryChildren29.drop 46).take 20).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ordinaryLeaf29_18 : (ordinaryChildren29.drop 66).all (ordinaryPass 9) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar29 : ((aj120.roots.drop 29).take 1).all aj120.closed = true := ordinaryDescend _ (by decide +kernel) (all_next ordinaryChildren29 (ordinaryPass 9) 0 3 ordinaryLeaf29_0 (all_next ordinaryChildren29 (ordinaryPass 9) 3 1 ordinaryLeaf29_1 (all_next ordinaryChildren29 (ordinaryPass 9) 4 2 ordinaryLeaf29_2 (all_next ordinaryChildren29 (ordinaryPass 9) 6 4 ordinaryLeaf29_3 (all_next ordinaryChildren29 (ordinaryPass 9) 10 3 ordinaryLeaf29_4 (all_next ordinaryChildren29 (ordinaryPass 9) 13 1 ordinaryLeaf29_5 (all_next ordinaryChildren29 (ordinaryPass 9) 14 6 ordinaryLeaf29_6 (all_next ordinaryChildren29 (ordinaryPass 9) 20 1 ordinaryLeaf29_7 (all_next ordinaryChildren29 (ordinaryPass 9) 21 1 ordinaryLeaf29_8 (all_next ordinaryChildren29 (ordinaryPass 9) 22 1 ordinaryLeaf29_9 (all_next ordinaryChildren29 (ordinaryPass 9) 23 2 ordinaryLeaf29_10 (all_next ordinaryChildren29 (ordinaryPass 9) 25 11 ordinaryLeaf29_11 (all_next ordinaryChildren29 (ordinaryPass 9) 36 1 ordinaryLeaf29_12 (all_next ordinaryChildren29 (ordinaryPass 9) 37 1 ordinaryLeaf29_13 (all_next ordinaryChildren29 (ordinaryPass 9) 38 1 ordinaryLeaf29_14 (all_next ordinaryChildren29 (ordinaryPass 9) 39 1 ordinaryLeaf29_15 (all_next ordinaryChildren29 (ordinaryPass 9) 40 6 ordinaryLeaf29_16 (all_next ordinaryChildren29 (ordinaryPass 9) 46 20 ordinaryLeaf29_17 ordinaryLeaf29_18))))))))))))))))))
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ar30 : (aj120.roots.drop 30).all aj120.closed = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ah120 : SubRefute 0x1fffc1f 10 := checkedJob aj120 (by decide +kernel) (bc ah117 (bc ah118 (bc ah119 (bc ah112 (bc ah113 (bc ah114 (bc ah115 (bc ah116 (bc ah97 (bc ah98 (bc ah99 (bc ah105 (bc ah106 (bc ah107 (bc ah108 (bc ah109 (bc ah110 (bc ah111 (bc ah70 (bc ah72 (bc ah73 (bc ah74 (bc ah82 (bc ah83 (bc ah84 (bc ah85 (bc ah88 (bc ah90 (bc ah100 (bc ah101 (bc ah102 (bc ah53 (bc ah54 (bc ah55 (bc ah58 (bc ah62 (bc ah64 (bc ah71 (bc ah76 (bc ah78 (bc ah81 (bc ah87 (bc ah91 (bc ah93 (bc ah94 (bc ah95 (bc ah96 (bc ah103 (bc ah104 (bc ah12 (bc ah13 (bc ah14 (bc ah15 (bc ah16 (bc ah19 (bc ah21 (bc ah24 (bc ah25 (bc ah26 (bc ah27 (bc ah28 (bc ah29 (bc ah30 (bc ah31 (bc ah32 (bc ah33 (bc ah34 (bc ah35 (bc ah36 (bc ah37 (bc ah38 (bc ah39 (bc ah40 (bc ah41 (bc ah42 (bc ah43 (bc ah44 (bc ah45 (bc ah46 (bc ah47 (bc ah48 (bc ah49 (bc ah50 (bc ah51 (bc ah52 (bc ah0 (bc ah1 (bc ah2 (bc ah3 (bc ah4 (bc ah5 (bc ah6 (bc ah7 (bc ah8 (bc ah56 (bc ah57 (bc ah59 (bc ah60 (bc ah61 (bc ah63 (bc ah65 (bc ah66 (bc ah67 (bc ah68 (bc ah69 (bc ah75 (bc ah77 (bc ah79 (bc ah80 (bc ah86 (bc ah89 (bc ah92 (bc ah9 (bc ah10 (bc ah11 (bc ah17 (bc ah18 (bc ah20 (bc ah22 (bc ah23 bn)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) (all_next aj120.roots aj120.closed 0 1 ar0 (all_next aj120.roots aj120.closed 1 1 ar1 (all_next aj120.roots aj120.closed 2 1 ar2 (all_next aj120.roots aj120.closed 3 1 ar3 (all_next aj120.roots aj120.closed 4 1 ar4 (all_next aj120.roots aj120.closed 5 1 ar5 (all_next aj120.roots aj120.closed 6 1 ar6 (all_next aj120.roots aj120.closed 7 1 ar7 (all_next aj120.roots aj120.closed 8 1 ar8 (all_next aj120.roots aj120.closed 9 1 ar9 (all_next aj120.roots aj120.closed 10 1 ar10 (all_next aj120.roots aj120.closed 11 1 ar11 (all_next aj120.roots aj120.closed 12 1 ar12 (all_next aj120.roots aj120.closed 13 1 ar13 (all_next aj120.roots aj120.closed 14 1 ar14 (all_next aj120.roots aj120.closed 15 1 ar15 (all_next aj120.roots aj120.closed 16 1 ar16 (all_next aj120.roots aj120.closed 17 1 ar17 (all_next aj120.roots aj120.closed 18 1 ar18 (all_next aj120.roots aj120.closed 19 1 ar19 (all_next aj120.roots aj120.closed 20 1 ar20 (all_next aj120.roots aj120.closed 21 1 ar21 (all_next aj120.roots aj120.closed 22 1 ar22 (all_next aj120.roots aj120.closed 23 1 ar23 (all_next aj120.roots aj120.closed 24 1 ar24 (all_next aj120.roots aj120.closed 25 1 ar25 (all_next aj120.roots aj120.closed 26 1 ar26 (all_next aj120.roots aj120.closed 27 1 ar27 (all_next aj120.roots aj120.closed 28 1 ar28 (all_next aj120.roots aj120.closed 29 1 ar29 ar30))))))))))))))))))))))))))))))
+
+theorem z968 : R s1023 0x1fffc1f 10 := ah120
 
 theorem otherOrdinary : R s1023 0x1ff83ff 10 := moveW z968 0x1c96a18759945 5 (by decide +kernel)
 theorem fromStock {b c : List Nat} {M k n : Nat} (old : R c M n)
@@ -6967,7 +6761,7 @@ theorem fromStock {b c : List Nat} {M k n : Nat} (old : R c M n)
   have hc := of_decide_eq_true checked
   exact fun h => old (build_mono (build_subset h hc.1) hc.2)
 
-def h1017 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa69a69a69a69a69a69a69a69a69a69a69a68a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79e69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659659659659249249249249249249249249238e38e38a28a1, 11, [(0x17bdc17, 10), (0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0x1fffc00, 8), (0xf7bc0f, 8), (0xbdc17, 7), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0x739c07, 7), (0xf7bc00, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17bdc00, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1ce701c, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0x529405, 6), (0x631806, 6), (0x14a5014, 6), (0x39c07, 6), (0xad415, 6), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x701c07, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x15ad400, 6), (0x1605816, 6), (0x16b5800, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0x7c1f, 6), (0xffc00, 6), (0x1f07c00, 6), (0xb5ac0b, 6), (0x5415, 5), (0x5816, 5), (0x6419, 5), (0x681a, 5), (0x31806, 5), (0x39c00, 5), (0xa5014, 5), (0xb5800, 5), (0x501405, 5), (0x529400, 5), (0x631800, 5), (0x701c00, 5), (0x1405014, 5), (0x1505400, 5), (0xd801b, 5), (0xf001e, 5), (0x1b0001b, 5), (0x1d0001d, 5), (0xb5ac00, 5), (0x1ce001c, 5), (0x1ff8000, 5), (0xf7800f, 5), (0x5014, 4), (0x6018, 4), (0x31800, 4), (0x501400, 4), (0x94812, 4), (0x98013, 4), (0xb0016, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x318003, 4), (0x318c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1500015, 4), (0x18c0018, 4), (0x1900019, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x5ac0b, 4), (0xb02c0b, 4), (0x90012, 3), (0xc0018, 3), (0x318000, 3), (0x1100011, 3), (0x1800018, 3), (0x5280a, 3), (0x5ac00, 3), (0xd6800, 3), (0x902409, 3), (0xb02c00, 3), (0x1906400, 3), (0xef400, 3), (0xc6300c, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x6b40d, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x1ce7000, 3), (0x4411, 2), (0x4812, 2), (0x18c00, 2), (0x52800, 2), (0x94800, 2), (0x300c00, 2), (0x902400, 2), (0x1104400, 2), (0x1c07, 2), (0x2c0b, 2), (0x29405, 2), (0x38007, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0xa8015, 2), (0xad400, 2), (0xe7000, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x948009, 2)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x1040040000000001041041040001000000041040041040041000001000000000000001000000041000000000001040000040040000001001041001001000000000041000000001001000040000000000000000000000001000001000000000040000000000 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x1001000000000000001041041000001040001000001000001041000001040000040041040040040001000000000000001001040000001040001041000040000001041040040041000040040040001000000000000001001000040040000000000000000040000000 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x1041041041041040000041041040000001000000040000041040000041001000000000000000000001041041040041040000000001040000000001041041041040001040000000000000000041041040000000000000000000000001041040000001000000 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x41001000000040000000000041001001041000041001000000040041000041000041001000001000000001040040040041040001000001000040040001040041001000000001040001040000000041040001040041000040000001000001000000000000040000 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x40000041041041040040001040000000041000041000041041001000001040040000040041040000041000001001000001001040001001000001040001040040000040040000001001040001040000040001001001000041040000000040000040000000000001000 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x40000000000000000001001041041041040000000000000001041041041041041041001041001041041001040041001040001000000040040040000000000000001040001000000041040000001000001000000000000000001040000000000001000000000000040 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1041040041000001040041001040041040000000000000000000000000041001000000000041041041041040000041041040040000000000001041041041041040001040000000000001041041041000041041041000000000001041040040000040000000000001 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x41041040000041041041040041001040000041041000001000041001040001000041000000000000000041040000000001040001000040000000001041040001040000001000000000000000000041000000040041000000000000000001040000001000000000000 0x0]⟩
+def h1017 : Job := ⟨0x1fffc1f, 0x16acc0f, 0x1fffffffff, 0x820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820820, 0xa69a69a69a69a69a69a69a69a69a69a69a68a28a28a28a28a28a28a28a28a28a289e79e79e79e79e79e79e79e79e79e79e79e79e69a69a69a69a69a69a69a69a69a69a69a59659659659659659659659659659659659249249249249249249249249238e38e38a28a1, 11, [(0x17bdc17, 10), (0x1bdec1b, 9), (0x1def41d, 9), (0x1ef781e, 9), (0xffc1f, 8), (0x1f07c1f, 8), (0x1ff801f, 8), (0x1fffc00, 8), (0xf7bc0f, 8), (0xbdc17, 7), (0xdec1b, 7), (0xef41d, 7), (0xf781e, 7), (0x739c07, 7), (0xf7bc00, 7), (0x15ad415, 7), (0x16b5816, 7), (0x1705c17, 7), (0x17bdc00, 7), (0x1b06c1b, 7), (0x1bd801b, 7), (0x1ce701c, 7), (0x1d0741d, 7), (0x1de801d, 7), (0x1e0781e, 7), (0x1ef001e, 7), (0x529405, 6), (0x631806, 6), (0x14a5014, 6), (0x39c07, 6), (0xad415, 6), (0xb5816, 6), (0xd681a, 6), (0xe701c, 6), (0x701c07, 6), (0x739c00, 6), (0x1398013, 6), (0x1505415, 6), (0x15ad400, 6), (0x1605816, 6), (0x16b5800, 6), (0x1906419, 6), (0x19c8019, 6), (0x1ad001a, 6), (0x1c0701c, 6), (0x7c1f, 6), (0xffc00, 6), (0x1f07c00, 6), (0xb5ac0b, 6), (0x5415, 5), (0x5816, 5), (0x6419, 5), (0x681a, 5), (0x31806, 5), (0x39c00, 5), (0xa5014, 5), (0xb5800, 5), (0x501405, 5), (0x529400, 5), (0x631800, 5), (0x701c00, 5), (0x1405014, 5), (0x1505400, 5), (0xd801b, 5), (0xf001e, 5), (0x1b0001b, 5), (0x1d0001d, 5), (0xb5ac00, 5), (0x1ce001c, 5), (0x1ff8000, 5), (0xf7800f, 5), (0x5014, 4), (0x6018, 4), (0x31800, 4), (0x501400, 4), (0x94812, 4), (0x98013, 4), (0xb0016, 4), (0xc8019, 4), (0xd001a, 4), (0xe001c, 4), (0x318003, 4), (0x318c00, 4), (0x738000, 4), (0x1104411, 4), (0x1188011, 4), (0x1290012, 4), (0x1300013, 4), (0x1398000, 4), (0x1500015, 4), (0x18c0018, 4), (0x1900019, 4), (0x1a0001a, 4), (0x1c0001c, 4), (0x5ac0b, 4), (0xb02c0b, 4), (0x90012, 3), (0xc0018, 3), (0x318000, 3), (0x1100011, 3), (0x1800018, 3), (0x5280a, 3), (0x5ac00, 3), (0xd6800, 3), (0x902409, 3), (0xb02c00, 3), (0x1906400, 3), (0xef400, 3), (0xc6300c, 3), (0x1de8000, 3), (0x1e07800, 3), (0x1ef0000, 3), (0x6b40d, 3), (0xd6800d, 3), (0xe0380e, 3), (0xe7000e, 3), (0x1ce7000, 3), (0x4411, 2), (0x4812, 2), (0x18c00, 2), (0x52800, 2), (0x94800, 2), (0x300c00, 2), (0x902400, 2), (0x1104400, 2), (0x1c07, 2), (0x2c0b, 2), (0x29405, 2), (0x38007, 2), (0x6300c, 2), (0x6800d, 2), (0x6b400, 2), (0xa8015, 2), (0xad400, 2), (0xe7000, 2), (0x528005, 2), (0x601806, 2), (0x630006, 2), (0x700007, 2), (0x948009, 2)], [inputWord 0x1f 0x3ff 0x402010055 0x1040040000000001041041040001000000041040041040041000001000000000000001000000041000000000001040000040040000001001041001001000000000041000000001001000040000000000000000000000001000001000000000040000000000 0x0, inputWord 0xf8000 0xff80000 0x1d988108 0x1001000000000000001041041000001040001000001000001041000001040000040041040040040001000000000000001001040000001040001041000040000001041040040041000040040040001000000000000001001000040040000000000000000040000000 0x0, inputWord 0x1f00000 0x1ff0000000 0x1b60201202 0x1041041041041040000041041040000001000000040000041040000041001000000000000000000001041041040041040000000001040000000001041041041040001040000000000000000041041040000000000000000000000001041040000001000000 0x0, inputWord 0x108401 0x381c03 0x920201002 0x41001000000040000000000041001001041000041001000000040041000041000041001000001000000001040040040041040001000001000040040001040041001000000001040001040000000041040001040041000040000001000001000000000000040000 0x0, inputWord 0x210802 0x7000e00c 0x14888008 0x40000041041041040040001040000000041000041000041041001000001040040000040041040000041000001001000001001040001001000001040001040040000040040000001001040001040000040001001001000041040000000040000040000000000001000 0x0, inputWord 0x421004 0x381c00030 0x80422420 0x40000000000000000001001041041041040000000000000001041041041041041041001041001041041001040041001040001000000040040040000000000000001040001000000041040000001000001000000000000000001040000000000001000000000000040 0x0, inputWord 0x842008 0x3c0 0x1249144b80 0x1041040041000001040041001040041040000000000000000000000000041001000000000041041041041040000041041040040000000000001041041041041040001040000000000001041041041000041041041000000000001041040040000040000000000001 0x0, inputWord 0x1084010 0x1c0e070000 0x402010055 0x41041040000041041041040041001040000041041000001000041001040001000041000000000000000041040000000001040001000040000000001041040001040000001000000000000000000041000000040041000000000000000001040000001000000000000 0x0]⟩
 
 def hiddenStock505 : List Nat := [31,1015808,32505856,1082401,2164802,4329604,8659208]
 def hiddenStock953 : List Nat := [31,1015808,32505856,1082401,4329604,8659208,17318416]
@@ -6982,19 +6776,19 @@ def core2_15ad415job : Job := ⟨0x15ad415, 0x14ac405, 0x7ffffff, 0x0, 0x0, 8, [
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem core2_15ad415 : R hiddenStock505 0x15ad415 8 := Restricted.jobWith hiddenStock505 core2_15ad415job [] (by decide +kernel) bn bn (by decide +kernel)
+theorem core2_15ad415 : R hiddenStock505 0x15ad415 8 := moveW (b := hiddenStock505) (c := hiddenStock505) core1_bdc17 0xae01c42cb9a984a0620 8 (by decide +kernel)
 
 def core3_16b5816job : Job := ⟨0x16b5816, 0x16a4806, 0x7ffffff, 0x0, 0x0, 8, [], [inputWord 0x16 0x3f 0x1249249 0x0 0x0, inputWord 0xb0000 0x3f000 0x4924924 0x0 0x0, inputWord 0x1600000 0x7fc0000 0x0 0x0 0x0, inputWord 0x210802 0x1c01c7 0x4924924 0x0 0x0, inputWord 0x421004 0xe07038 0x2492492 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem core3_16b5816 : R hiddenStock505 0x16b5816 8 := Restricted.jobWith hiddenStock505 core3_16b5816job [] (by decide +kernel) bn bn (by decide +kernel)
+theorem core3_16b5816 : R hiddenStock505 0x16b5816 8 := moveW (b := hiddenStock505) (c := hiddenStock505) core1_bdc17 0x29e0c3e6bb2984886a0 8 (by decide +kernel)
 
 def core4_1705c17job : Job := ⟨0x1705c17, 0x1604c07, 0x7ffffff, 0x0, 0x0, 8, [], [inputWord 0x17 0x1ff 0x1249249 0x0 0x0, inputWord 0x1700000 0x7fc0000 0x4924924 0x0 0x0, inputWord 0x100401 0xe07 0x4924924 0x0 0x0, inputWord 0x200802 0x1c7038 0x0 0x0 0x0, inputWord 0x401004 0xe001c0 0x2492492 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem core4_1705c17 : R hiddenStock505 0x1705c17 8 := Restricted.jobWith hiddenStock505 core4_1705c17job [] (by decide +kernel) bn bn (by decide +kernel)
+theorem core4_1705c17 : R hiddenStock505 0x1705c17 8 := moveW (b := hiddenStock505) (c := hiddenStock505) core1_bdc17 0x20fc4ed1ac28f5a820 7 (by decide +kernel)
 
 def core5_b5816job : Job := ⟨0xb5816, 0xa4806, 0x3ffff, 0x0, 0x0, 7, [], [inputWord 0x16 0x3f 0x9249 0x0 0x0, inputWord 0xb0000 0x3f000 0x24924 0x0 0x0, inputWord 0x10802 0x1c7 0x24924 0x0 0x0, inputWord 0x21004 0x7038 0x12492 0x0 0x0]⟩
 
@@ -7006,7 +6800,7 @@ def core6_1505415job : Job := ⟨0x1505415, 0x1404405, 0x3ffff, 0x0, 0x0, 7, [],
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem core6_1505415 : R hiddenStock505 0x1505415 7 := Restricted.jobWith hiddenStock505 core6_1505415job [] (by decide +kernel) bn bn (by decide +kernel)
+theorem core6_1505415 : R hiddenStock505 0x1505415 7 := moveW (b := hiddenStock505) (c := hiddenStock505) core5_b5816 0x313b46905a820 5 (by decide +kernel)
 
 def core7_139cc13job : Job := ⟨0x139cc13, 0x128cc03, 0x7ffffff, 0x0, 0x0, 7, [], [inputWord 0x13 0x3f 0x1249249 0x0 0x0, inputWord 0x98000 0x1f8000 0x2492492 0x0 0x0, inputWord 0x1300000 0x7e00000 0x4924924 0x0 0x0, inputWord 0x108401 0x381c7 0x4924924 0x0 0x0, inputWord 0x210802 0xe00e38 0x2492492 0x0 0x0]⟩
 
@@ -7018,7 +6812,7 @@ def core8_17bdc00job : Job := ⟨0x17bdc00, 0x16acc00, 0x7ffffff, 0x0, 0x0, 7, [
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem core8_17bdc00 : R hiddenStock505 0x17bdc00 7 := Restricted.jobWith hiddenStock505 core8_17bdc00job [] (by decide +kernel) bn bn (by decide +kernel)
+theorem core8_17bdc00 : R hiddenStock505 0x17bdc00 7 := moveW (b := hiddenStock505) (c := hiddenStock505) core7_139cc13 0x6902030b9aac488580 8 (by decide +kernel)
 
 def core0_17bdc17job : Job := ⟨0x17bdc17, 0x16acc07, 0xffffffffffff, 0x820820820820, 0x8a28a2861861, 10, [(0xbdc17, 9), (0x15ad415, 9), (0x16b5816, 9), (0x1705c17, 9), (0xb5816, 8), (0x1505415, 8), (0x139cc13, 8), (0x17bdc00, 8)], [inputWord 0x17 0xfff 0x111111111111 0x40000000000 0x0, inputWord 0xb8000 0xfff000000 0x444444444444 0x40040000 0x0, inputWord 0x1700000 0xfff000000000 0x888888888888 0x1000001 0x0, inputWord 0x108401 0xf00f00f 0x888888888888 0x1001000 0x0, inputWord 0x210802 0xf0000f00f0 0x444444444444 0x40000040 0x0, inputWord 0x421004 0xf00f0000f00 0x222222222222 0x1000000000 0x0]⟩
 
@@ -7026,7 +6820,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem core0_17bdc17 : R hiddenStock505 0x17bdc17 10 := Restricted.jobWith hiddenStock505 core0_17bdc17job [] (by decide +kernel) (bc core1_bdc17 (bc core2_15ad415 (bc core3_16b5816 (bc core4_1705c17 (bc core5_b5816 (bc core6_1505415 (bc core7_139cc13 (bc core8_17bdc00 bn)))))))) bn (by decide +kernel)
 
-def blocked505job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x0 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x0 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x0 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x0 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x0 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x0 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1 0x0]⟩
+def blocked505job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x1fffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0x3ff 0x402010055 0x0 0x0, inputWord 0xf8000 0xff80000 0x1d988108 0x0 0x0, inputWord 0x1f00000 0x1ff0000000 0x1b60201202 0x0 0x0, inputWord 0x108401 0x381c03 0x920201002 0x0 0x0, inputWord 0x210802 0x7000e00c 0x14888008 0x0 0x0, inputWord 0x421004 0x381c00030 0x80422420 0x0 0x0, inputWord 0x842008 0x3c0 0x1249144b80 0x1 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
@@ -7034,7 +6828,7 @@ theorem blocked505 : R hiddenStock505 0x1fffc1f 11 := Restricted.jobWith hiddenS
 
 theorem coreBank953 : R hiddenStock953 0x17bdc17 10 := moveW core0_17bdc17 0xc55cb49a0490e22985e0 8 (by decide +kernel)
 
-def blocked953job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x0 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x0 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x0 0x0, inputWord 0x108401 0xfe0007f000007f 0x20408102040810204081020 0x0 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x0 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x0 0x0]⟩
+def blocked953job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x1fffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0x3ff 0x402010055 0x0 0x0, inputWord 0xf8000 0xff80000 0x1d988108 0x0 0x0, inputWord 0x1f00000 0x1ff0000000 0x1b60201202 0x0 0x0, inputWord 0x108401 0x381c03 0x920201002 0x0 0x0, inputWord 0x421004 0x381c00030 0x80422420 0x0 0x0, inputWord 0x842008 0x3c0 0x1249144b80 0x1 0x0, inputWord 0x1084010 0x1c0e070000 0x402010055 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
@@ -7042,11 +6836,11 @@ theorem blocked953 : R hiddenStock953 0x1fffc1f 11 := Restricted.jobWith hiddenS
 
 theorem coreBank985 : R hiddenStock985 0x17bdc17 10 := moveW core0_17bdc17 0x9bdca49684b8ec2a8700 8 (by decide +kernel)
 
-def blocked985job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x7ffffffffffffffffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0xfffffff 0x1020408102040810204081 0x0 0x0, inputWord 0xf8000 0x3ffffe000000000000 0x183060c183060c183060c18 0x0 0x0, inputWord 0x1f00000 0x7ffffc00000000000000000 0x60c183060c183060c183060 0x0 0x0, inputWord 0x210802 0x1fc0000003f800003f80 0x8102040810204081020408 0x0 0x0, inputWord 0x421004 0xfe0007f000000001fc000 0x2040810204081020408102 0x0 0x0, inputWord 0x842008 0xfe00000 0x54a952a54a952a54a952a54 0x1 0x0, inputWord 0x1084010 0x7f0003f8001fc0000000000 0x1020408102040810204081 0x0 0x0]⟩
+def blocked985job : Job := ⟨0x1fffc1f, 0x16acc0f, 0x1fffffffff, 0x20, 0x20, 11, [(0x17bdc17, 11)], [inputWord 0x1f 0x3ff 0x402010055 0x0 0x0, inputWord 0xf8000 0xff80000 0x1d988108 0x0 0x0, inputWord 0x1f00000 0x1ff0000000 0x1b60201202 0x0 0x0, inputWord 0x210802 0x7000e00c 0x14888008 0x0 0x0, inputWord 0x421004 0x381c00030 0x80422420 0x0 0x0, inputWord 0x842008 0x3c0 0x1249144b80 0x1 0x0, inputWord 0x1084010 0x1c0e070000 0x402010055 0x0 0x0]⟩
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem blocked985 : R hiddenStock985 0x1fffc1f 11 := Restricted.jobWith hiddenStock985 blocked985job [] (by decide +kernel) (bc coreBank985 bn) bn (by decide +kernel)
+theorem blocked985 : R hiddenStock985 0x1fffc1f 11 := moveW (b := hiddenStock985) (c := hiddenStock953) blocked953 0x313bcad1a42af5a820 7 (by decide +kernel)
 
 
 def bsHidden : List (List Nat) := [hiddenStock505, hiddenStock953, hiddenStock985]
